@@ -33,9 +33,25 @@ KEY = "color-scheme"
 CONFIG = os.path.expanduser("~/.config/penguix/location.toml")
 
 
+def gsettings_bin() -> str:
+    """The distro gsettings, never the brew one.
+
+    Brew glib ships no dconf GIO backend, so its gsettings reads/writes
+    GLib's fallback keyfile (~/.config/glib-2.0/settings/keyfile) that the
+    GNOME session ignores: reads return stale values, writes are invisible
+    to the desktop. /usr/bin/gsettings is the session's dconf.
+    """
+    if os.access("/usr/bin/gsettings", os.X_OK):
+        return "/usr/bin/gsettings"
+    return "gsettings"
+
+
+GSETTINGS = gsettings_bin()
+
+
 def gsettings(*args: str) -> str | None:
     try:
-        r = subprocess.run(["gsettings", *args], capture_output=True, text=True, timeout=10)
+        r = subprocess.run([GSETTINGS, *args], capture_output=True, text=True, timeout=10)
     except (subprocess.TimeoutExpired, FileNotFoundError):
         return None
     return r.stdout.strip() if r.returncode == 0 else None
@@ -142,7 +158,7 @@ def main() -> int:
     if current == want_text:
         print(f"penguix-sun-scheduler: {want} already active; nothing to do.")
         return 0
-    r = subprocess.run(["gsettings", "set", SCHEMA, KEY, want_text], timeout=10)
+    r = subprocess.run([GSETTINGS, "set", SCHEMA, KEY, want_text], timeout=10)
     if r.returncode != 0:
         print("penguix-sun-scheduler: failed to set color-scheme", file=sys.stderr)
         return 1
