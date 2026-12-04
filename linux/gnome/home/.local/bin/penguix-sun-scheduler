@@ -1,7 +1,14 @@
 #!/usr/bin/env python3
 """penguix: set GNOME color-scheme by local sunrise/sunset.
 
-Runs every minute from the penguix-sun-scheduler systemd user timer.
+Long-running systemd user service (penguix-sun-scheduler.service). At
+start it applies the currently correct scheme — that covers boot and
+manual restarts — then sleeps until the next sunrise/sunset and switches
+there. Sleep chunks are capped and wall-clock progress is checked against
+the monotonic clock, so a resume from suspend is detected within a minute
+and re-applied (a suspend that skipped over an event is caught by the
+same check). No per-minute timer: between events a manual toggle stays
+put until the next boundary.
 
 Location sources, in order:
 1. ~/.config/penguix/location.toml — static override, TOML (stdlib
@@ -16,7 +23,6 @@ Fallback when both are unavailable/unparseable: fixed 09:00 light,
 18:00 dark.
 
 Sunrise/sunset: NOAA solar formulas, zenith 90.833 deg, stdlib only.
-Idempotent: color-scheme is written only when it differs.
 """
 
 import datetime
@@ -24,6 +30,7 @@ import math
 import os
 import subprocess
 import sys
+import time
 import tomllib
 
 FALLBACK_LIGHT = datetime.time(9, 0)
@@ -31,6 +38,15 @@ FALLBACK_DARK = datetime.time(18, 0)
 SCHEMA = "org.gnome.desktop.interface"
 KEY = "color-scheme"
 CONFIG = os.path.expanduser("~/.config/penguix/location.toml")
+
+# Sleep at most this long between wall-clock checks; bounds how late a
+# scheme switch or a resume re-apply can land (a sleeping process's
+# monotonic clock does not advance while the machine is suspended, so the
+# post-resume remainder of the current chunk is the worst-case latency).
+SLEEP_CAP = 60.0
+# Wall clock advancing this much more than the monotonic clock across one
+# sleep chunk means the machine was suspended in between.
+RESUME_SLACK = 2.0
 
 
 def gsettings_bin() -> str:
@@ -49,17 +65,17 @@ def gsettings_bin() -> str:
 GSETTINGS = gsettings_bin()
 
 
+def warn(msg: str) -> None:
+    """Land in the journal (stderr) so a broken config is visible in `systemctl --user status`."""
+    print(f"penguix-sun-scheduler: {msg}", file=sys.stderr)
+
+
 def gsettings(*args: str) -> str | None:
     try:
         r = subprocess.run([GSETTINGS, *args], capture_output=True, text=True, timeout=10)
     except (subprocess.TimeoutExpired, FileNotFoundError):
         return None
     return r.stdout.strip() if r.returncode == 0 else None
-
-
-def warn(msg: str) -> None:
-    """Land in the journal (stderr) so a broken config is visible in `systemctl --user status`."""
-    print(f"penguix-sun-scheduler: {msg}", file=sys.stderr)
 
 
 def read_config_coords() -> tuple[float, float] | None:
@@ -133,37 +149,90 @@ def sun_times_utc_minutes(lat: float, lon: float, day: int) -> tuple[float, floa
     return noon - 4 * ha, noon + 4 * ha
 
 
+def sun_datetimes_local(lat: float, lon: float,
+                        local_date: datetime.date) -> tuple[datetime.datetime, datetime.datetime] | None:
+    """Sunrise/sunset for a local calendar date, as aware local datetimes.
+
+    None when the sun never crosses the horizon (polar day/night).
+    """
+    day = local_date.timetuple().tm_yday
+    times = sun_times_utc_minutes(lat, lon, day)
+    if times is None:
+        return None
+    base = datetime.datetime.combine(local_date, datetime.time(), tzinfo=datetime.timezone.utc)
+    sunrise, sunset = times
+    return ((base + datetime.timedelta(minutes=sunrise)).astimezone(),
+            (base + datetime.timedelta(minutes=sunset)).astimezone())
+
+
 def target_scheme(now_local: datetime.datetime) -> str:
     coords = read_config_coords() or read_gsd_coords()
     if coords:
-        utc = now_local.astimezone(datetime.timezone.utc)
-        times = sun_times_utc_minutes(coords[0], coords[1], utc.timetuple().tm_yday)
+        times = sun_datetimes_local(coords[0], coords[1], now_local.date())
         if times:
-            sr, ss = times
-            base = datetime.datetime.combine(utc.date(), datetime.time(), tzinfo=datetime.timezone.utc)
-            sunrise = base + datetime.timedelta(minutes=sr)
-            sunset = base + datetime.timedelta(minutes=ss)
-            return "prefer-light" if sunrise <= utc < sunset else "prefer-dark"
+            sunrise, sunset = times
+            return "prefer-light" if sunrise <= now_local < sunset else "prefer-dark"
     # fallback: fixed hours, in local time
-    light = now_local.replace(hour=FALLBACK_LIGHT.hour, minute=FALLBACK_LIGHT.minute, second=0)
-    dark = now_local.replace(hour=FALLBACK_DARK.hour, minute=FALLBACK_DARK.minute, second=0)
+    light = now_local.replace(hour=FALLBACK_LIGHT.hour, minute=FALLBACK_LIGHT.minute,
+                              second=0, microsecond=0)
+    dark = now_local.replace(hour=FALLBACK_DARK.hour, minute=FALLBACK_DARK.minute,
+                             second=0, microsecond=0)
     return "prefer-light" if light <= now_local < dark else "prefer-dark"
 
 
-def main() -> int:
-    now = datetime.datetime.now().astimezone()
-    want = target_scheme(now)
+def next_switch(now_local: datetime.datetime) -> datetime.datetime:
+    """Wall-clock instant of the next scheme boundary after now_local."""
+    coords = read_config_coords() or read_gsd_coords()
+    for offset in (0, 1):
+        day = (now_local + datetime.timedelta(days=offset)).date()
+        times = sun_datetimes_local(coords[0], coords[1], day) if coords else None
+        events = times if times else (
+            datetime.datetime.combine(day, FALLBACK_LIGHT).astimezone(),
+            datetime.datetime.combine(day, FALLBACK_DARK).astimezone(),
+        )
+        for event in events:
+            if event > now_local:
+                return event
+    return now_local + datetime.timedelta(days=1)  # unreachable in practice
+
+
+def apply_scheme(want: str) -> bool:
     current = gsettings("get", SCHEMA, KEY) or "'default'"
     want_text = f"'{want}'"
     if current == want_text:
-        print(f"penguix-sun-scheduler: {want} already active; nothing to do.")
-        return 0
+        return True
     r = subprocess.run([GSETTINGS, "set", SCHEMA, KEY, want_text], timeout=10)
     if r.returncode != 0:
         print("penguix-sun-scheduler: failed to set color-scheme", file=sys.stderr)
-        return 1
-    print(f"penguix-sun-scheduler: color-scheme -> {want}")
-    return 0
+        return False
+    print(f"penguix-sun-scheduler: color-scheme -> {want}", flush=True)
+    return True
+
+
+def main() -> int:
+    while True:
+        now = datetime.datetime.now().astimezone()
+        want = target_scheme(now)
+        if not apply_scheme(want):
+            print("penguix-sun-scheduler: could not set color-scheme; retrying in 60s",
+                  file=sys.stderr, flush=True)
+            time.sleep(60)
+            continue
+        switch_at = next_switch(now)
+        next_want = "prefer-dark" if want == "prefer-light" else "prefer-light"
+        print(f"penguix-sun-scheduler: scheme {want}; next switch "
+              f"{switch_at:%a %H:%M} -> {next_want}", flush=True)
+
+        while True:
+            before_mono, before_wall = time.monotonic(), time.time()
+            now = datetime.datetime.now().astimezone()
+            remaining = (switch_at - now).total_seconds()
+            if remaining <= 0:
+                break  # the boundary was crossed: outer loop switches
+            time.sleep(min(remaining, SLEEP_CAP))
+            if time.time() - before_wall - (time.monotonic() - before_mono) > RESUME_SLACK:
+                print("penguix-sun-scheduler: resumed from suspend; re-applying", flush=True)
+                break  # outer loop re-applies and recomputes the next boundary
 
 
 if __name__ == "__main__":
