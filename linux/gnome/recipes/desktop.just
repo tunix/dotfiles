@@ -25,8 +25,9 @@ theme-sync: (user-unit "penguix-theme-sync.service")
 # timer waits for its next tick. This recipe is the ONLY writer of
 # color-scheme — it is deliberately absent from linux/gnome/dconf/desktop.ini,
 # so a dconf-apply cannot flip it back to a fixed scheme. Location comes from
-# ~/.config/penguix/location (static "lat lon" line, shipped by the layer;
-# edit it when the machine moves); falls back to night-light-last-coordinates
+# ~/.config/penguix/location.toml (TOML static override: latitude/
+# longitude keys, shipped by the layer; edit it when the machine moves);
+# falls back to night-light-last-coordinates
 # (gsd + geoclue, usually absent on this host), then to fixed 09:00 light /
 # 18:00 dark.
 [linux]

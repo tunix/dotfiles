@@ -4,10 +4,10 @@
 Runs every minute from the penguix-sun-scheduler systemd user timer.
 
 Location sources, in order:
-1. ~/.config/penguix/location — static override, one line "lat lon"
-   (commas allowed as separators, anything after # is a comment), e.g.
-   "38.4237 27.1428  # Izmir". Ships in the dotfiles layer; edit it when
-   the machine moves and commit the change.
+1. ~/.config/penguix/location.toml — static override, TOML (stdlib
+   tomllib) with numeric "latitude" and "longitude" keys, e.g.
+   latitude = 38.4237 / longitude = 27.1428. Ships in the dotfiles
+   layer; edit it when the machine moves and commit the change.
 2. `org.gnome.settings-daemon.plugins.color night-light-last-coordinates`,
    which gnome-settings-daemon populates when Night Light follows the
    system location. Its (91.0, 181.0) placeholder (no location) fails the
@@ -24,12 +24,13 @@ import math
 import os
 import subprocess
 import sys
+import tomllib
 
 FALLBACK_LIGHT = datetime.time(9, 0)
 FALLBACK_DARK = datetime.time(18, 0)
 SCHEMA = "org.gnome.desktop.interface"
 KEY = "color-scheme"
-CONFIG = os.path.expanduser("~/.config/penguix/location")
+CONFIG = os.path.expanduser("~/.config/penguix/location.toml")
 
 
 def gsettings(*args: str) -> str | None:
@@ -40,33 +41,43 @@ def gsettings(*args: str) -> str | None:
     return r.stdout.strip() if r.returncode == 0 else None
 
 
-def parse_coords(raw: str) -> tuple[float, float] | None:
-    """Parse the first line of "lat lon"; commas count as separators, and
-    anything after # on a line is a comment (full-line comments are skipped)."""
-    for line in raw.splitlines():
-        body = line.split("#", 1)[0].replace(",", " ").strip("()").strip()
-        if not body:
-            continue
-        try:
-            vals = [float(x) for x in body.split()]
-        except ValueError:
-            continue
-        if len(vals) != 2:
-            continue
-        lat, lon = vals
-        if not (-90 <= lat <= 90 and -180 <= lon <= 180):
-            continue
-        return lat, lon
-    return None
+def warn(msg: str) -> None:
+    """Land in the journal (stderr) so a broken config is visible in `systemctl --user status`."""
+    print(f"penguix-sun-scheduler: {msg}", file=sys.stderr)
 
 
 def read_config_coords() -> tuple[float, float] | None:
+    """TOML static override; a missing file is the normal no-override case."""
     try:
-        with open(CONFIG, encoding="utf-8") as f:
-            raw = f.read()
-    except OSError:
+        with open(CONFIG, "rb") as f:
+            data = tomllib.load(f)
+    except FileNotFoundError:
         return None
-    return parse_coords(raw)
+    except (OSError, tomllib.TOMLDecodeError) as exc:
+        warn(f"could not read {CONFIG}: {exc}")
+        return None
+    lat, lon = data.get("latitude"), data.get("longitude")
+    if not (isinstance(lat, (int, float)) and isinstance(lon, (int, float))):
+        warn(f"{CONFIG} needs numeric 'latitude' and 'longitude'")
+        return None
+    if not (-90 <= lat <= 90 and -180 <= lon <= 180):
+        warn(f"{CONFIG} coordinates out of range: {lat}, {lon}")
+        return None
+    return float(lat), float(lon)
+
+
+def parse_coords(raw: str) -> tuple[float, float] | None:
+    """Parse a gsettings-style (lat, lon) string (the gsd key's format)."""
+    try:
+        vals = [float(x) for x in raw.strip("()").split(",")]
+    except ValueError:
+        return None
+    if len(vals) != 2:
+        return None
+    lat, lon = vals
+    if not (-90 <= lat <= 90 and -180 <= lon <= 180):
+        return None
+    return lat, lon
 
 
 def read_gsd_coords() -> tuple[float, float] | None:

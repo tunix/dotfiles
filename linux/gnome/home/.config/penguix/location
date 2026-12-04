@@ -1,4 +1,0 @@
-# Static location for penguix-sun-scheduler (sunrise/sunset color scheme).
-# One line: "lat lon" — commas count as separators, anything after # is a
-# comment. When the machine moves, update this and run `just sun-scheduler`.
-38.4237 27.1428  # Izmir
