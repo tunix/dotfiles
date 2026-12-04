@@ -25,8 +25,10 @@ theme-sync: (user-unit "penguix-theme-sync.service")
 # timer waits for its next tick. This recipe is the ONLY writer of
 # color-scheme — it is deliberately absent from linux/gnome/dconf/desktop.ini,
 # so a dconf-apply cannot flip it back to a fixed scheme. Location comes from
-# night-light-last-coordinates (gsd writes it when Night Light follows the
-# system location); fallback: fixed 09:00 light / 18:00 dark.
+# ~/.config/penguix/location (static "lat lon" line, shipped by the layer;
+# edit it when the machine moves); falls back to night-light-last-coordinates
+# (gsd + geoclue, usually absent on this host), then to fixed 09:00 light /
+# 18:00 dark.
 [linux]
 [group('desktop')]
 sun-scheduler: (user-unit "penguix-sun-scheduler.timer")

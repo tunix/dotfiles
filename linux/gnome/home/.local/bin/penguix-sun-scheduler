@@ -3,11 +3,17 @@
 
 Runs every minute from the penguix-sun-scheduler systemd user timer.
 
-Location source: `org.gnome.settings-daemon.plugins.color
-night-light-last-coordinates`, which gnome-settings-daemon populates when
-Night Light follows the system location (Settings > Location + Night Light
-schedule-automatic). Fallback when unavailable/unparseable: fixed 09:00
-light, 18:00 dark.
+Location sources, in order:
+1. ~/.config/penguix/location — static override, one line "lat lon"
+   (commas allowed as separators, anything after # is a comment), e.g.
+   "38.4237 27.1428  # Izmir". Ships in the dotfiles layer; edit it when
+   the machine moves and commit the change.
+2. `org.gnome.settings-daemon.plugins.color night-light-last-coordinates`,
+   which gnome-settings-daemon populates when Night Light follows the
+   system location. Its (91.0, 181.0) placeholder (no location) fails the
+   bounds check, so it is skipped cleanly.
+Fallback when both are unavailable/unparseable: fixed 09:00 light,
+18:00 dark.
 
 Sunrise/sunset: NOAA solar formulas, zenith 90.833 deg, stdlib only.
 Idempotent: color-scheme is written only when it differs.
@@ -15,6 +21,7 @@ Idempotent: color-scheme is written only when it differs.
 
 import datetime
 import math
+import os
 import subprocess
 import sys
 
@@ -22,6 +29,7 @@ FALLBACK_LIGHT = datetime.time(9, 0)
 FALLBACK_DARK = datetime.time(18, 0)
 SCHEMA = "org.gnome.desktop.interface"
 KEY = "color-scheme"
+CONFIG = os.path.expanduser("~/.config/penguix/location")
 
 
 def gsettings(*args: str) -> str | None:
@@ -32,22 +40,42 @@ def gsettings(*args: str) -> str | None:
     return r.stdout.strip() if r.returncode == 0 else None
 
 
-def read_coords():
+def parse_coords(raw: str) -> tuple[float, float] | None:
+    """Parse the first line of "lat lon"; commas count as separators, and
+    anything after # on a line is a comment (full-line comments are skipped)."""
+    for line in raw.splitlines():
+        body = line.split("#", 1)[0].replace(",", " ").strip("()").strip()
+        if not body:
+            continue
+        try:
+            vals = [float(x) for x in body.split()]
+        except ValueError:
+            continue
+        if len(vals) != 2:
+            continue
+        lat, lon = vals
+        if not (-90 <= lat <= 90 and -180 <= lon <= 180):
+            continue
+        return lat, lon
+    return None
+
+
+def read_config_coords() -> tuple[float, float] | None:
+    try:
+        with open(CONFIG, encoding="utf-8") as f:
+            raw = f.read()
+    except OSError:
+        return None
+    return parse_coords(raw)
+
+
+def read_gsd_coords() -> tuple[float, float] | None:
+    """Geoclue-driven source; absent or placeholder (91,181) coords are skipped."""
     raw = gsettings("get", "org.gnome.settings-daemon.plugins.color",
                     "night-light-last-coordinates")
     if not raw:
         return None
-    m = None
-    try:
-        m = [float(x) for x in raw.strip("()").split(",")]
-    except ValueError:
-        return None
-    if len(m) != 2 or not all(-90 <= abs(v) <= 360 for v in m):
-        return None
-    lat, lon = m
-    if not (-90 <= lat <= 90 and -180 <= lon <= 180):
-        return None
-    return lat, lon
+    return parse_coords(raw)
 
 
 def sun_times_utc_minutes(lat: float, lon: float, day: int) -> tuple[float, float] | None:
@@ -79,7 +107,7 @@ def sun_times_utc_minutes(lat: float, lon: float, day: int) -> tuple[float, floa
 
 
 def target_scheme(now_local: datetime.datetime) -> str:
-    coords = read_coords()
+    coords = read_config_coords() or read_gsd_coords()
     if coords:
         utc = now_local.astimezone(datetime.timezone.utc)
         times = sun_times_utc_minutes(coords[0], coords[1], utc.timetuple().tm_yday)
