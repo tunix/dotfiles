@@ -2,5 +2,6 @@
 # When the machine moves, update this and run `just sun-scheduler`.
 # Future scheduler settings can live here too (the script reads only
 # latitude/longitude today).
+# Izmir
 latitude = 38.4237
-longitude = 27.1428  # Izmir
+longitude = 27.1428
