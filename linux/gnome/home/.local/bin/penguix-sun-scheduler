@@ -4,14 +4,13 @@
 Long-running systemd user service (penguix-sun-scheduler.service). At
 start it applies the currently correct scheme — that covers boot and
 manual restarts — then sleeps until the next sunrise/sunset and switches
-there. Sleep chunks are capped and wall-clock progress is checked against
-the monotonic clock, so a resume from suspend is re-applied within about
-a second: the sleeps run on CLOCK_BOOTTIME, whose suspended wall time
-counts toward the sleep, so a chunk spanning a suspend finishes right
-when userspace resumes (with a plain time.sleep fallback the chunk's
-remainder delays the re-apply by at most SLEEP_CAP). A suspend that
-skipped over an event is caught by the same check. No per-minute timer:
-between events a manual toggle stays put until the next boundary.
+there. Sleep chunks are capped at SLEEP_CAP seconds and run on
+CLOCK_BOOTTIME, whose suspended wall time counts toward the sleep, so
+after a resume the re-apply lands within SLEEP_CAP (the remaining
+chunk fragment); the wall-vs-monotonic drift check detects the resume
+itself. A suspend that skipped over an event is caught the same way.
+No per-minute timer: between events a manual toggle stays put until
+the next boundary.
 
 Location sources, in order:
 1. ~/.config/penguix/location.toml — static override, TOML (stdlib
@@ -43,11 +42,12 @@ SCHEMA = "org.gnome.desktop.interface"
 KEY = "color-scheme"
 CONFIG = os.path.expanduser("~/.config/penguix/location.toml")
 
-# Sleep at most this long between wall-clock checks. With the boottime
-# sleep this only bounds the idle polling wakeups: suspended wall time
-# counts toward the sleep, so suspend does not stretch the re-apply
-# latency any more.
-SLEEP_CAP = 60.0
+# Sleep at most this long between wall-clock checks. This bounds the
+# resume re-apply latency: a sleeping chunk's boottime deadline includes
+# suspended time, so after a resume the delay is only the chunk's
+# remaining fragment — at most SLEEP_CAP seconds. penguix is a desktop,
+# so frequent idle wakeups are free.
+SLEEP_CAP = 5.0
 # Wall clock advancing this much more than the monotonic clock across one
 # sleep chunk means the machine was suspended in between.
 RESUME_SLACK = 2.0
