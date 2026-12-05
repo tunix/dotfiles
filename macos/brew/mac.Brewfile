@@ -28,4 +28,5 @@ brew "zoxide"
 
 cask "1password-cli"
 cask "beekeeper-studio"
-cask "font-jetbrains-mono"
+# MonoLisaCode is commercial, so it is installed by hand on each host; a
+# brew cask here would only pull a font the config no longer references.
