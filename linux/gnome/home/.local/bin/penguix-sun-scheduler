@@ -12,19 +12,14 @@ itself. A suspend that skipped over an event is caught the same way.
 No per-minute timer: between events a manual toggle stays put until
 the next boundary.
 
-Location sources, in order:
-1. `org.gnome.settings-daemon.plugins.color night-light-last-coordinates`
-   — the primary source. gnome-settings-daemon populates it from geoclue
-   when Night Light follows the system location (the same location that
-   drives Settings > Date & Time), and it keeps the last known value
-   when Night Light is off. Its (91.0, 181.0) placeholder (no location
-   yet) fails the bounds check, so it is skipped cleanly.
-2. ~/.config/penguix/location.toml — static fallback for hosts where
-   gsd has no coordinates, TOML (stdlib tomllib) with numeric
-   "latitude" and "longitude" keys. Ships in the dotfiles layer; edit
-   it only when geolocation is unavailable and commit the change.
-Fallback when both are unavailable/unparseable: fixed 09:00 light,
-18:00 dark.
+Location source: `org.gnome.settings-daemon.plugins.color
+night-light-last-coordinates` — gnome-settings-daemon populates it from
+geoclue while Night Light follows the system location (the same
+location that drives Settings > Date & Time); the value persists in
+dconf when Night Light is off, so a stationary machine keeps working.
+The (91.0, 181.0) placeholder (Night Light never enabled) fails the
+bounds check and the scheduler falls back to fixed 09:00 light /
+18:00 dark, logging a warning line so the degradation is visible.
 
 Sunrise/sunset: NOAA solar formulas, zenith 90.833 deg, stdlib only.
 """
@@ -36,13 +31,11 @@ import os
 import subprocess
 import sys
 import time
-import tomllib
 
 FALLBACK_LIGHT = datetime.time(9, 0)
 FALLBACK_DARK = datetime.time(18, 0)
 SCHEMA = "org.gnome.desktop.interface"
 KEY = "color-scheme"
-CONFIG = os.path.expanduser("~/.config/penguix/location.toml")
 
 # Sleep at most this long between wall-clock checks. This bounds the
 # resume re-apply latency: a sleeping chunk's boottime deadline includes
@@ -112,8 +105,9 @@ GSETTINGS = gsettings_bin()
 
 
 def warn(msg: str) -> None:
-    """Land in the journal (stderr) so a broken config is visible in `systemctl --user status`."""
-    print(f"penguix-sun-scheduler: {msg}", file=sys.stderr)
+    """Land in the journal (stderr) so a degraded source is visible in
+    `systemctl --user status`."""
+    print(f"penguix-sun-scheduler: {msg}", file=sys.stderr, flush=True)
 
 
 def gsettings(*args: str) -> str | None:
@@ -122,26 +116,6 @@ def gsettings(*args: str) -> str | None:
     except (subprocess.TimeoutExpired, FileNotFoundError):
         return None
     return r.stdout.strip() if r.returncode == 0 else None
-
-
-def read_config_coords() -> tuple[float, float] | None:
-    """TOML static override; a missing file is the normal no-override case."""
-    try:
-        with open(CONFIG, "rb") as f:
-            data = tomllib.load(f)
-    except FileNotFoundError:
-        return None
-    except (OSError, tomllib.TOMLDecodeError) as exc:
-        warn(f"could not read {CONFIG}: {exc}")
-        return None
-    lat, lon = data.get("latitude"), data.get("longitude")
-    if not (isinstance(lat, (int, float)) and isinstance(lon, (int, float))):
-        warn(f"{CONFIG} needs numeric 'latitude' and 'longitude'")
-        return None
-    if not (-90 <= lat <= 90 and -180 <= lon <= 180):
-        warn(f"{CONFIG} coordinates out of range: {lat}, {lon}")
-        return None
-    return float(lat), float(lon)
 
 
 def parse_coords(raw: str) -> tuple[float, float] | None:
@@ -211,15 +185,8 @@ def sun_datetimes_local(lat: float, lon: float,
             (base + datetime.timedelta(minutes=sunset)).astimezone())
 
 
-def resolve_coords() -> tuple[float, float] | None:
-    """Resolve the location: gsd's geoclue-driven coordinates first, then the
-    static TOML fallback, then None (target_scheme/next_switch fall back to
-    fixed hours)."""
-    return read_gsd_coords() or read_config_coords()
-
-
-def target_scheme(now_local: datetime.datetime) -> str:
-    coords_ = resolve_coords()
+def target_scheme(coords_: tuple[float, float] | None,
+                  now_local: datetime.datetime) -> str:
     if coords_:
         times = sun_datetimes_local(coords_[0], coords_[1], now_local.date())
         if times:
@@ -233,9 +200,9 @@ def target_scheme(now_local: datetime.datetime) -> str:
     return "prefer-light" if light <= now_local < dark else "prefer-dark"
 
 
-def next_switch(now_local: datetime.datetime) -> datetime.datetime:
+def next_switch(coords_: tuple[float, float] | None,
+                now_local: datetime.datetime) -> datetime.datetime:
     """Wall-clock instant of the next scheme boundary after now_local."""
-    coords_ = resolve_coords()
     for offset in (0, 1):
         day = (now_local + datetime.timedelta(days=offset)).date()
         times = sun_datetimes_local(coords_[0], coords_[1], day) if coords_ else None
@@ -265,13 +232,17 @@ def apply_scheme(want: str) -> bool:
 def main() -> int:
     while True:
         now = datetime.datetime.now().astimezone()
-        want = target_scheme(now)
+        coords_ = read_gsd_coords()
+        if coords_ is None:
+            warn("no GNOME coordinates (Night Light never enabled?); "
+                 "falling back to fixed 09:00 light / 18:00 dark")
+        want = target_scheme(coords_, now)
         if not apply_scheme(want):
             print("penguix-sun-scheduler: could not set color-scheme; retrying in 60s",
                   file=sys.stderr, flush=True)
             time.sleep(60)
             continue
-        switch_at = next_switch(now)
+        switch_at = next_switch(coords_, now)
         next_want = "prefer-dark" if want == "prefer-light" else "prefer-light"
         print(f"penguix-sun-scheduler: scheme {want}; next switch "
               f"{switch_at:%a %H:%M} -> {next_want}", flush=True)

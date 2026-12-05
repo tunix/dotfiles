@@ -27,10 +27,9 @@ theme-sync: (user-unit "penguix-theme-sync.service")
 # is deliberately absent from linux/gnome/dconf/desktop.ini, so a
 # dconf-apply cannot flip it back to a fixed scheme. Location comes from
 # night-light-last-coordinates (gsd + geoclue; the same location that
-# drives Settings > Date & Time); falls back to
-# ~/.config/penguix/location.toml (TOML static fallback: latitude/
-# longitude keys, shipped by the layer), then to fixed 09:00 light /
-# 18:00 dark.
+# drives Settings > Date & Time; the value persists in dconf when Night
+# Light is off). Without coordinates (Night Light never enabled) the
+# service logs a warning and falls back to fixed 09:00 light / 18:00 dark.
 [linux]
 [group('desktop')]
 sun-scheduler: (user-unit "penguix-sun-scheduler.service")

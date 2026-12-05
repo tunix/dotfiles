@@ -1,9 +1,0 @@
-# Static location FALLBACK for penguix-sun-scheduler (sunrise/sunset color
-# scheme) — used only when GNOME has no coordinates of its own
-# (night-light-last-coordinates empty). Leave this file alone on hosts where
-# geolocation works; update it when the machine moves without geolocation.
-# Future scheduler settings can live here too (the script reads only
-# latitude/longitude today).
-# Izmir
-latitude = 38.4237
-longitude = 27.1428
