@@ -24,6 +24,12 @@
 #               .keep-existing  JSON only: merge on top of the current file
 #                               instead of replacing it (app-written keys
 #                               survive, managed keys win)
+#               .recreate-dir   plain-text only, nested target only: before
+#                               installing, remove the directory containing
+#                               the target when it holds anything besides the
+#                               target itself or the content is changing, so
+#                               stray files (e.g. an old config the repo no
+#                               longer ships) cannot linger next to it
 #             `${env:NAME}` placeholders are resolved from the layers'
 #             secrets.env files (NAME=VALUE; `op://` values are read with the
 #             1Password CLI) or, failing that, from the environment.
@@ -151,11 +157,12 @@ while IFS= read -r target; do
     fi
     files=$(cut -f3 "$tmp/frags")
     dest="$home/$target"
-    mode=644 keep=0 json=0 other=0
+    mode=644 keep=0 json=0 other=0 recreate=0
     for layer in "$@"; do
         m="$root/$layer/compose/$target"
         [ -f "$m/.mode" ] && mode=$(tr -d ' \n' < "$m/.mode")
         [ -f "$m/.keep-existing" ] && keep=1
+        [ -f "$m/.recreate-dir" ] && recreate=1
     done
     for f in $files; do
         case $f in *.json) json=1 ;; *) other=1 ;; esac
@@ -164,6 +171,18 @@ while IFS= read -r target; do
         echo "ERROR ~/$target: mixes .json and non-.json fragments" >&2
         failed=1
         continue
+    fi
+    if [ $recreate = 1 ]; then
+        case $target in */*) ;; *)
+            echo "ERROR ~/$target: .recreate-dir requires a nested target" >&2
+            failed=1
+            continue
+        esac
+        if [ $json = 1 ]; then
+            echo "ERROR ~/$target: .recreate-dir cannot be used with .json fragments" >&2
+            failed=1
+            continue
+        fi
     fi
 
     if [ $json = 1 ]; then
@@ -204,6 +223,13 @@ while IFS= read -r target; do
         echo "ERROR ~/$target: unresolved secret; file left unchanged" >&2
         failed=1
         continue
+    fi
+    if [ $recreate = 1 ]; then
+        dir=$(dirname "$dest")
+        stray=$(find "$dir" -mindepth 1 -not -name "$(basename "$dest")" -print -quit 2>/dev/null || true)
+        if [ -n "$stray" ] || [ ! -f "$dest" ] || ! cmp -s "$tmp/out" "$dest"; then
+            rm -rf "$dir"
+        fi
     fi
     install_file "$tmp/out" "$dest" "$mode"
 done < "$tmp/targets"
