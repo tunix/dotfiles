@@ -13,6 +13,12 @@
 
 set -uo pipefail
 
+# The brew gsettings (first on PATH) has no dconf GIO module: it reads and
+# writes GLib's fallback keyfile (~/.config/glib-2.0/settings/keyfile) that
+# the GNOME session ignores. Always talk to the distro gsettings.
+GS=/usr/bin/gsettings
+[ -x "$GS" ] || GS=gsettings
+
 SCRIPT="${HOME}/.local/bin/toggle-color-preferences.sh"
 last=""
 
@@ -26,7 +32,7 @@ apply() {
 }
 
 # Initial sync to the value already set (without emitting a change).
-current="$(gsettings get org.gnome.desktop.interface color-scheme 2>/dev/null || true)"
+current="$("$GS" get org.gnome.desktop.interface color-scheme 2>/dev/null || true)"
 case "$current" in
     *prefer-dark*) last="prefer-dark"; apply dark ;;
     *)             last="prefer-light"; apply light ;;
@@ -46,4 +52,4 @@ while read -r line; do
     last="$new"
     echo "penguix-theme-sync: scheme -> $new"
     if [ "$new" = "prefer-dark" ]; then apply dark; else apply light; fi
-done < <(gsettings monitor org.gnome.desktop.interface color-scheme 2>/dev/null)
+done < <("$GS" monitor org.gnome.desktop.interface color-scheme 2>/dev/null)

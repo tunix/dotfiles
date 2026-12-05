@@ -1,8 +1,14 @@
 [Unit]
-Description=penguix: set color-scheme from local sunrise/sunset
-# Needs the user session bus (gsettings)
+Description=penguix: set color-scheme at local sunrise/sunset
+# Requires a graphical session (gsettings needs the user session bus)
 PartOf=graphical-session.target
+After=graphical-session.target
 
 [Service]
-Type=oneshot
+Type=simple
 ExecStart=%h/.local/bin/penguix-sun-scheduler
+Restart=on-failure
+RestartSec=30s
+
+[Install]
+WantedBy=graphical-session.target

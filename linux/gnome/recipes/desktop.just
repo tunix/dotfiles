@@ -19,12 +19,13 @@ theme-sync: (user-unit "penguix-theme-sync.service")
         ui_ok "ready (toggle-color-preferences.sh in place)"
     fi
 
-# Re-evaluate color-scheme every minute from local sunrise/sunset
-# (penguix-sun-scheduler user timer) and apply the current answer right away,
-# so `setup`/`apply` never leaves the session in the wrong mode while the
-# timer waits for its next tick. This recipe is the ONLY writer of
-# color-scheme — it is deliberately absent from linux/gnome/dconf/desktop.ini,
-# so a dconf-apply cannot flip it back to a fixed scheme. Location comes from
+# Keep color-scheme on local sunrise/sunset (penguix-sun-scheduler user
+# service, long-running). The service applies the correct scheme at start
+# (boot, restart, wake from suspend) and switches at the next computed
+# boundary, so no per-minute timer is needed and a manual toggle stays put
+# between boundaries. This recipe is the ONLY writer of color-scheme — it
+# is deliberately absent from linux/gnome/dconf/desktop.ini, so a
+# dconf-apply cannot flip it back to a fixed scheme. Location comes from
 # ~/.config/penguix/location.toml (TOML static override: latitude/
 # longitude keys, shipped by the layer; edit it when the machine moves);
 # falls back to night-light-last-coordinates
@@ -32,32 +33,47 @@ theme-sync: (user-unit "penguix-theme-sync.service")
 # 18:00 dark.
 [linux]
 [group('desktop')]
-sun-scheduler: (user-unit "penguix-sun-scheduler.timer")
+sun-scheduler: (user-unit "penguix-sun-scheduler.service")
     #!/usr/bin/env bash
     set -euo pipefail
     . "{{ repo_root }}/.scripts/ui.sh"
     ui_init sun-scheduler
     bin="$HOME/.local/bin/penguix-sun-scheduler"
+    unit="$HOME/.config/systemd/user/penguix-sun-scheduler.service"
     if [ ! -f "$bin" ]; then
         ui_fail "$bin missing; run 'just apply' first"
         exit 1
     fi
     # A script in ~/.local/bin is exec'd by the unit: without its executable
-    # bit systemd fails every tick with 203/EXEC, silently. Restore it and
+    # bit systemd fails every start with 203/EXEC, silently. Restore it and
     # say so (a lost bit in the repo itself is caught by `just check`).
     if [ ! -x "$bin" ]; then
         chmod +x "$bin"
         ui_note "restored the executable bit on ~/.local/bin/penguix-sun-scheduler"
     fi
-    # Decide now instead of leaving the dconf default in place until the next
-    # minute tick: light during local daytime, dark otherwise.
-    if out=$("$bin" 2>&1); then
-        case $out in
-            *"already active"*) ui_ok "color scheme follows sunrise/sunset" ;;
-            *) ui_note "$out"; ui_upd "color scheme set from sunrise/sunset" ;;
-        esac
+    # Older setups enabled the per-minute timer; the long-running service
+    # replaced it. Disable it here — not in apply, which has no removal
+    # logic. The stale unit file itself is left alone (harmless, disabled).
+    if systemctl --user list-unit-files penguix-sun-scheduler.timer --no-legend 2>/dev/null | grep -q .; then
+        systemctl --user disable --now penguix-sun-scheduler.timer >/dev/null 2>&1 || true
+        ui_note "disabled the retired per-minute penguix-sun-scheduler.timer"
+    fi
+    systemctl --user daemon-reload
+    if [ "$(systemctl --user is-active penguix-sun-scheduler.service 2>/dev/null)" != "active" ]; then
+        systemctl --user start penguix-sun-scheduler.service
+        ui_upd "penguix-sun-scheduler.service started"
     else
-        ui_warn "could not evaluate the sun schedule now (no session bus?); the timer will set it"
+        # Restart only when the script or the unit changed since the service
+        # started — `setup` must stay idempotent (all ok/skip on rerun).
+        started="$(systemctl --user show -p ExecMainStartTimestamp --value penguix-sun-scheduler.service 2>/dev/null)"
+        started_ep="$(date -d "$started" +%s 2>/dev/null || echo 0)"
+        newest="$(stat -c %Y "$bin" "$unit" 2>/dev/null | sort -rn | head -1)"
+        if [ "$started_ep" -lt "${newest:-0}" ]; then
+            systemctl --user restart penguix-sun-scheduler.service
+            ui_upd "penguix-sun-scheduler.service restarted (script or unit changed)"
+        else
+            ui_ok "penguix-sun-scheduler.service up to date"
+        fi
     fi
 
 # Install a Bibata cursor theme variant into ~/.local/share/icons (userspace)
