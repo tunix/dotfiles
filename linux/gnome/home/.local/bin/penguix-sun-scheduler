@@ -13,14 +13,16 @@ No per-minute timer: between events a manual toggle stays put until
 the next boundary.
 
 Location sources, in order:
-1. ~/.config/penguix/location.toml — static override, TOML (stdlib
-   tomllib) with numeric "latitude" and "longitude" keys, e.g.
-   latitude = 38.4237 / longitude = 27.1428. Ships in the dotfiles
-   layer; edit it when the machine moves and commit the change.
-2. `org.gnome.settings-daemon.plugins.color night-light-last-coordinates`,
-   which gnome-settings-daemon populates when Night Light follows the
-   system location. Its (91.0, 181.0) placeholder (no location) fails the
-   bounds check, so it is skipped cleanly.
+1. `org.gnome.settings-daemon.plugins.color night-light-last-coordinates`
+   — the primary source. gnome-settings-daemon populates it from geoclue
+   when Night Light follows the system location (the same location that
+   drives Settings > Date & Time), and it keeps the last known value
+   when Night Light is off. Its (91.0, 181.0) placeholder (no location
+   yet) fails the bounds check, so it is skipped cleanly.
+2. ~/.config/penguix/location.toml — static fallback for hosts where
+   gsd has no coordinates, TOML (stdlib tomllib) with numeric
+   "latitude" and "longitude" keys. Ships in the dotfiles layer; edit
+   it only when geolocation is unavailable and commit the change.
 Fallback when both are unavailable/unparseable: fixed 09:00 light,
 18:00 dark.
 
@@ -209,10 +211,17 @@ def sun_datetimes_local(lat: float, lon: float,
             (base + datetime.timedelta(minutes=sunset)).astimezone())
 
 
+def resolve_coords() -> tuple[float, float] | None:
+    """Resolve the location: gsd's geoclue-driven coordinates first, then the
+    static TOML fallback, then None (target_scheme/next_switch fall back to
+    fixed hours)."""
+    return read_gsd_coords() or read_config_coords()
+
+
 def target_scheme(now_local: datetime.datetime) -> str:
-    coords = read_config_coords() or read_gsd_coords()
-    if coords:
-        times = sun_datetimes_local(coords[0], coords[1], now_local.date())
+    coords_ = resolve_coords()
+    if coords_:
+        times = sun_datetimes_local(coords_[0], coords_[1], now_local.date())
         if times:
             sunrise, sunset = times
             return "prefer-light" if sunrise <= now_local < sunset else "prefer-dark"
@@ -226,10 +235,10 @@ def target_scheme(now_local: datetime.datetime) -> str:
 
 def next_switch(now_local: datetime.datetime) -> datetime.datetime:
     """Wall-clock instant of the next scheme boundary after now_local."""
-    coords = read_config_coords() or read_gsd_coords()
+    coords_ = resolve_coords()
     for offset in (0, 1):
         day = (now_local + datetime.timedelta(days=offset)).date()
-        times = sun_datetimes_local(coords[0], coords[1], day) if coords else None
+        times = sun_datetimes_local(coords_[0], coords_[1], day) if coords_ else None
         events = times if times else (
             datetime.datetime.combine(day, FALLBACK_LIGHT).astimezone(),
             datetime.datetime.combine(day, FALLBACK_DARK).astimezone(),
