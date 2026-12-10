@@ -77,35 +77,73 @@ aws-session-manager:
     ui_upd "installed ~/.local/bin/session-manager-plugin"
 
 # Enable 1Password desktop integration for the Brave flatpak. Requires the
-# 1Password GUI (linux/brew/apps.Brewfile). The talk-name override also ships
-# as a file (linux/home/.local/share/flatpak/overrides/com.brave.Browser)
-# deployed by `just apply`; this recipe re-asserts it via the flatpak CLI and
-# installs the native messaging host, which depends on the 1Password install.
+# 1Password GUI (linux/brew/apps.Brewfile), which writes the native messaging
+# host (1PasswordWrapper.sh + com.1password.1password.json) for a native
+# browser into ~/.config/BraveSoftware/Brave-Browser/NativeMessagingHosts.
+# The sandboxed browser cannot exec that host, so the pair is copied into the
+# flatpak's config with the manifest's path rewritten to the copy; the
+# wrapper 'flatpak-spawn --host's the 1Password BrowserSupport binary on the
+# host. Reaching the host needs the sandbox to talk to the
+# org.freedesktop.Flatpak session-bus name.
+#
+# flatpak scopes overrides per installation: a --user override
+# (~/.local/share/flatpak/overrides, shipped as
+# linux/home/.local/share/flatpak/overrides/com.brave.Browser and deployed by
+# `just apply`) only applies to apps installed in the user installation.
+# brew's flatpak DSL manages Brave in the default system installation, so
+# there the same override must be asserted at system level. That is the sudo
+# below (red line 2): it writes /var/lib/flatpak/overrides/com.brave.Browser,
+# which nothing $HOME-targeted can express.
 [linux]
 [group('apps')]
 brave-1password-fix:
     #!/usr/bin/env bash
     set -euo pipefail
+    set -m  # job control: Ctrl-C at sudo's fingerprint prompt must reach sudo, not just
     . "{{ repo_root }}/.scripts/ui.sh"
     ui_init brave-1password-fix
+    APP=com.brave.Browser
     SRC="$HOME/.config/BraveSoftware/Brave-Browser/NativeMessagingHosts"
     DEST="$HOME/.var/app/com.brave.Browser/config/BraveSoftware/Brave-Browser/NativeMessagingHosts"
-    OVERRIDE="$HOME/.local/share/flatpak/overrides/com.brave.Browser"
+    if ! command -v flatpak >/dev/null 2>&1 || ! flatpak info "$APP" >/dev/null 2>&1; then
+        ui_skip "Brave flatpak not installed"
+        exit 0
+    fi
     if [ ! -f "${SRC}/1PasswordWrapper.sh" ] || [ ! -f "${SRC}/com.1password.1password.json" ]; then
         ui_fail "1Password native messaging files not found in $SRC; install the GUI first: just brew-sync"
         exit 1
     fi
-    if [ -f "${DEST}/1PasswordWrapper.sh" ] && [ -f "${DEST}/com.1password.1password.json" ] \
-        && grep -q 'talk-name=org.freedesktop.Flatpak' "$OVERRIDE" 2>/dev/null; then
-        ui_ok "1Password integration for the Brave flatpak already in place"
+    # Assert the override at the installation Brave runs from (user wins when
+    # it is installed in both, as flatpak run resolves it).
+    if flatpak list --user --app --columns=application 2>/dev/null | grep -qx "$APP"; then
+        LEVEL=--user
+        OVERRIDE="$HOME/.local/share/flatpak/overrides/$APP"
+    else
+        LEVEL=--system
+        OVERRIDE="/var/lib/flatpak/overrides/$APP"
+    fi
+    # The DEST manifest is SRC's with the wrapper path rewritten, so compare
+    # SRC with DEST modulo that line: refresh the copies when a 1Password
+    # update regenerated the host files (new wrapper logic, extension IDs).
+    manifest() {
+        sed -E "s|\"path\": \".*\"|\"path\": \"${DEST}/1PasswordWrapper.sh\"|" "${SRC}/com.1password.1password.json"
+    }
+    if [ -f "$OVERRIDE" ] && grep -q 'talk-name=org.freedesktop.Flatpak' "$OVERRIDE" \
+        && cmp -s "${SRC}/1PasswordWrapper.sh" "${DEST}/1PasswordWrapper.sh" \
+        && [ "$(manifest)" = "$(cat "${DEST}/com.1password.1password.json" 2>/dev/null || true)" ]; then
+        ui_ok "1Password integration for the Brave flatpak already in place ($LEVEL)"
         exit 0
     fi
-    ui_run flatpak override --user --talk-name=org.freedesktop.Flatpak com.brave.Browser
+    if [ "$LEVEL" = --user ]; then
+        ui_run flatpak override "$LEVEL" --talk-name=org.freedesktop.Flatpak "$APP"
+    else
+        sudo flatpak override "$LEVEL" --talk-name=org.freedesktop.Flatpak "$APP"
+    fi
     mkdir -p "${DEST}"
     install -m 755 "${SRC}/1PasswordWrapper.sh" "${DEST}/1PasswordWrapper.sh"
-    sed -E "s|\"path\": \".*\"|\"path\": \"${DEST}/1PasswordWrapper.sh\"|" \
-        "${SRC}/com.1password.1password.json" >"${DEST}/com.1password.1password.json"
+    manifest >"${DEST}/com.1password.1password.json"
     chmod 644 "${DEST}/com.1password.1password.json"
+    ui_note "org.freedesktop.Flatpak talk-name asserted at $OVERRIDE"
     ui_note "restart Brave completely (flatpak kill com.brave.Browser) to activate"
     ui_upd "1Password integration installed for the Brave flatpak"
 
