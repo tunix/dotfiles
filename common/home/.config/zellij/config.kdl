@@ -1,7 +1,6 @@
 simplified_ui true
 default_shell "fish"
 pane_frames false
-theme "catppuccin-latte"
 copy_on_select false
 // default_layout "compact"
 scrollback_editor "nvim"
@@ -15,4 +14,22 @@ ui {
 
 keybinds {
     unbind "Ctrl q"
+}
+
+// Dark and light themes for the automatic switching: zellij follows the hue
+// the host terminal reports (CSI 2031 / DSR 997). No static `theme` line:
+// setting it would pin the session and turn the switching off unless both
+// theme_dark and theme_light are kept in sync.
+theme_dark "catppuccin-frappe"
+theme_light "catppuccin-latte"
+
+terminal {
+    font "MonoLisaCode"
+    font_size 10
+    cursor_style "underline"
+    opacity 0.9
+    opacity_mode "everything"
+    blur true
+    padding 8
+    padding_balance true
 }
