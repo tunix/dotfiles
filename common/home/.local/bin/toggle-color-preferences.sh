@@ -18,7 +18,7 @@ fi
 # (zellij-org/zellij#5911, fix pending in #5921): it never reports the hue to
 # the session, so sessions start and stay dark. Push the theme to every
 # running session the way the manual actions do; sessions inside terminals
-# that do report (eg. Ghostty) get the same hue re-asserted, harmlessly.
+# that do report their hue get the same value re-asserted, harmlessly.
 # Sessions started later still begin dark until the next scheme toggle.
 sync_zellij_theme() {
     local action="$1"

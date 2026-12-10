@@ -18,7 +18,7 @@
 #             layers are sorted by FILE NAME, so the number prefix alone
 #             decides precedence; the same name in two layers is an error.
 #               *.json   deep-merged with jq (later keys win, objects merge)
-#               other    concatenated in order (gitconfig, ghostty, ini ...)
+#               other    concatenated in order (gitconfig, ini, ...)
 #             Optional markers in a target directory (any layer):
 #               .mode           octal file mode for the result (e.g. 600)
 #               .keep-existing  JSON only: merge on top of the current file

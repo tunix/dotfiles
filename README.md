@@ -136,11 +136,11 @@ numbered by layer, so later layers override earlier ones:
 - **Programs that read a directory** (fish `conf.d`, systemd
   `environment.d`, ssh `config.d`) get one numbered file per layer in
   `home/`; the program applies them in name order.
-- **Programs that need one file** (`.gitconfig`, ghostty, Cursor's
+- **Programs that need one file** (`.gitconfig`, Cursor's
   `settings.json` / `mcp.json`, aws config, …) get fragments under
   `compose/<target>/`. `just apply` sorts the fragments of all active layers
   by file name and merges them: JSON is deep-merged (later keys win), every
-  other format is concatenated (later values win in git/ghostty/ini).
+  other format is concatenated (later values win in git/ini).
   `.mode` sets the file mode of the result, `.keep-existing` merges JSON on
   top of the current file so app-written keys survive.
 - ssh is the exception: it keeps the **first** value per option, so a lower
