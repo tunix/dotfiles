@@ -6,5 +6,11 @@
 # org.freedesktop.Flatpak so the 1Password native messaging wrapper can
 # 'flatpak-spawn --host' the 1Password BrowserSupport binary. Without it the
 # 1Password extension in Brave cannot reach the desktop app.
+#
+# flatpak applies per-app overrides only to apps installed in the same
+# installation: this user-level file reaches a user-installed Brave only.
+# brew's flatpak DSL manages Brave in the default system installation, so
+# `just brave-1password-fix` asserts the same override at system level
+# (/var/lib/flatpak/overrides/com.brave.Browser, sudo) there.
 [Context]
 talk-name=org.freedesktop.Flatpak

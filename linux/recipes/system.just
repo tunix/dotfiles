@@ -149,3 +149,15 @@ status:
     ls -1 "$HOME/.local/share/gnome-shell/extensions" 2>/dev/null | sed 's/^/  /'
     echo "dconf user settings: $([ -s "$HOME/.config/dconf/user" ] 2>/dev/null && echo present || echo empty)"
     echo "brave flags: $([ -f "$HOME/.var/app/com.brave.Browser/config/brave-flags.conf" ] && echo deployed || echo missing)"
+    # 1Password wiring: the override must live at the installation Brave runs
+    # from (flatpak applies per-app overrides per installation), the native
+    # messaging manifest in the flatpak's config.
+    if flatpak list --system --app --columns=application 2>/dev/null | grep -qx com.brave.Browser; then
+        brave_ovr="$(flatpak override --show --system com.brave.Browser 2>/dev/null | grep -c 'talk-name=org.freedesktop.Flatpak' || true) (system)"
+    elif flatpak list --user --app --columns=application 2>/dev/null | grep -qx com.brave.Browser; then
+        brave_ovr="$(flatpak override --show --user com.brave.Browser 2>/dev/null | grep -c 'talk-name=org.freedesktop.Flatpak' || true) (user)"
+    else
+        brave_ovr="brave not installed"
+    fi
+    brave_nmh="$HOME/.var/app/com.brave.Browser/config/BraveSoftware/Brave-Browser/NativeMessagingHosts/com.1password.1password.json"
+    echo "brave 1password: override present=$brave_ovr, native-messaging=$([ -f "$brave_nmh" ] && echo deployed || echo missing)"
