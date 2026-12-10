@@ -1,16 +1,21 @@
 <?xml version="1.0" encoding="UTF-8" standalone="no"?>
-<!--
-  Vendored from the io.github.pwr_solaar.solaar flatpak
-  (share/icons/hicolor/scalable/apps/io.github.pwr_solaar.solaar.svg) so the
-  legacy tray icon name "solaar" resolves on the host. The tray still asks for
-  "solaar" (solaar/ui/icons.py TRAY_OKAY), but the flatpak renamed all its
-  icons to io.github.pwr_solaar.solaar*; with no "solaar" in the host icon
-  theme, the appindicator extension falls back to image-loading-symbolic —
-  the three-dot icon. Deployed here by `just apply`; `just solaar-config`
-  refreshes the user icon cache after changes.
--->
 <!-- Created with Inkscape (http://www.inkscape.org/) -->
 <svg xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:cc="http://creativecommons.org/ns#" xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#" xmlns:svg="http://www.w3.org/2000/svg" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" version="1.1" width="100" height="100">
+  <!--
+    Vendored from the io.github.pwr_solaar.solaar flatpak
+    (share/icons/hicolor/scalable/apps/io.github.pwr_solaar.solaar.svg) so the
+    legacy tray icon name "solaar" resolves on the host. The tray still asks for
+    "solaar" (solaar/ui/icons.py TRAY_OKAY), but the flatpak renamed all its
+    icons to io.github.pwr_solaar.solaar*; with no "solaar" in the host icon
+    theme, the appindicator extension falls back to image-loading-symbolic —
+    the three-dot icon. Deployed here by `just apply`; `just solaar-config`
+    refreshes the user icon cache after changes.
+
+    Keep this comment inside <svg>: GdkPixbuf's SVG magic sniffer only inspects
+    the leading bytes of the file, so a long comment before <svg> causes
+    GNOME Shell's St.TextureCache to reject the icon and fall back to the
+    three-dot icon anyway.
+  -->
   <title>Solaar</title>
   <defs>
     <linearGradient id="gradient_blue">
