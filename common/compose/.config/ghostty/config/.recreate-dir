@@ -1,3 +1,0 @@
-# Wipe ~/.config/ghostty before installing the composed config: only the
-# composed `config` is managed here, so leftover files (e.g. an old
-# config.ghostty that overrides keys silently) must not survive.

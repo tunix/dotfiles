@@ -91,7 +91,7 @@ constraints, not suggestions.
   `environment.d`, ssh `config.d`), give each layer its own numbered file in
   `home/`. Only programs that need a single file get `compose/` fragments.
   JSON fragments are deep-merged with jq; everything else is concatenated,
-  which only works for formats where a later value wins (git, ghostty, ini).
+  which only works for formats where a later value wins (git, ini).
 - **No templating.** The only substitution is `@HOME@` in `*.tmpl` files,
   for files that need an absolute path (LaunchAgent plist, environment.d).
   Per-host values are drop-in fragments, not variables.
@@ -148,8 +148,10 @@ clones the starter into an empty `~/.config/nvim` first).
    files never set it.
 2. **One file per plugin** in `common/lazyvim/`, named after the plugin.
 3. **Theme switching** follows the chain: `toggle-color-preferences.sh` →
-   `dconf`/`defaults` → Ghostty (DEC mode 2031) → `vim.o.background` →
-   `core.lua` selects the colourscheme → the plugin applies the flavour.
+   `dconf`/`defaults`, the zellij `set-*-theme` actions and the
+   `~/.cache/nvim-theme` signal file → the catppuccin watcher applies the
+   signal to `vim.o.background` → `core.lua` selects the colourscheme → the
+   plugin applies the flavour.
 
 ## Verification
 

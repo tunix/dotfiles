@@ -1,0 +1,8 @@
+# Ghostty ships inside the read-only dakota image, so its binary cannot be
+# removed at runtime. This user-level mask (the XDG Hidden key) takes the
+# system .desktop entry out of the app grid, search and the dock while the
+# image files stay in place. Delete this file if the image ever stops
+# shipping Ghostty.
+[Desktop Entry]
+Type=Application
+Hidden=true
