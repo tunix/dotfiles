@@ -1,7 +1,5 @@
 #!/usr/bin/env bash
 
-ZELLIJ_LIGHT_THEME="catppuccin-latte"
-ZELLIJ_DARK_THEME="catppuccin-frappe"
 K9S_LIGHT_THEME="catppuccin-latte"
 K9S_DARK_THEME="catppuccin-frappe"
 BAT_LIGHT_THEME="Catppuccin Latte"
@@ -16,10 +14,25 @@ if [[ "$OS" == "Darwin" ]]; then
     SED_OPTS="-"
 fi
 
+# The zellij desktop terminal does not follow the OS light/dark change yet
+# (zellij-org/zellij#5911, fix pending in #5921): it never reports the hue to
+# the session, so sessions start and stay dark. Push the theme to every
+# running session the way the manual actions do; sessions inside terminals
+# that do report (eg. Ghostty) get the same hue re-asserted, harmlessly.
+# Sessions started later still begin dark until the next scheme toggle.
+sync_zellij_theme() {
+    local action="$1"
+    command -v zellij > /dev/null 2>&1 || return 0
+    zellij list-sessions -n 2>/dev/null | awk '!/EXITED/' | sed 's/ \[.*//' | while read -r session; do
+        [ -n "$session" ] || continue
+        zellij --session "$session" action "$action" &> /dev/null
+    done
+}
+
 if [[ "$COLOR_SCHEME_PREFERENCE" == "dark" ]]; then
     echo "Enabling dark mode..."
 
-    sed -i $SED_OPTS "s/theme \"$ZELLIJ_LIGHT_THEME\"/theme \"$ZELLIJ_DARK_THEME\"/" ~/.config/zellij/config.kdl &> /dev/null
+    sync_zellij_theme set-dark-theme
     sed -i $SED_OPTS "s/skin:.*/skin: $K9S_DARK_THEME/g" ~/.config/k9s/config.yaml &> /dev/null
     sed -i $SED_OPTS "s/$BAT_LIGHT_THEME/$BAT_DARK_THEME/g" ~/.config/bat/config &> /dev/null
 
@@ -29,7 +42,7 @@ if [[ "$COLOR_SCHEME_PREFERENCE" == "dark" ]]; then
 else
     echo "Enabling light mode..."
 
-    sed -i $SED_OPTS "s/theme \"$ZELLIJ_DARK_THEME\"/theme \"$ZELLIJ_LIGHT_THEME\"/" ~/.config/zellij/config.kdl &> /dev/null
+    sync_zellij_theme set-light-theme
     sed -i $SED_OPTS "s/skin:.*/skin: $K9S_LIGHT_THEME/g" ~/.config/k9s/config.yaml &> /dev/null
     sed -i $SED_OPTS "s/$BAT_DARK_THEME/$BAT_LIGHT_THEME/g" ~/.config/bat/config &> /dev/null
 
