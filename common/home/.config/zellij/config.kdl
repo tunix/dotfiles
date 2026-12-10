@@ -5,6 +5,13 @@ copy_on_select false
 // default_layout "compact"
 scrollback_editor "nvim"
 
+// Sessions die for real: nothing is serialized to the cache, so exit / Ctrl-d
+// (last pane closed) leaves no EXITED session behind for the session manager
+// (Ctrl+o w) or `zellij attach` to resurrect. The trade-off is losing crash and
+// reboot recovery too — that is the intent: keep a session by detaching
+// (Ctrl+o d), not by letting it linger.
+session_serialization false
+
 ui {
     pane_frames {
         rounded_corners true
