@@ -23,9 +23,11 @@ keybinds {
     unbind "Ctrl q"
 }
 
-// Dark and light themes for the automatic switching: zellij follows the hue
-// the host terminal reports (CSI 2031 / DSR 997). No static `theme` line:
-// setting it would pin the session and turn the switching off unless both
-// theme_dark and theme_light are kept in sync.
+// Dark and light themes for the automatic switching. The zellij terminal does
+// not report the OS appearance yet (zellij-org/zellij#5921), so new sessions
+// start dark and toggle-color-preferences.sh pushes set-dark-theme /
+// set-light-theme to the running ones. No static `theme` line: setting it
+// would pin the session and turn the switching off unless both theme_dark
+// and theme_light are kept in sync.
 theme_dark "catppuccin-frappe"
 theme_light "catppuccin-latte"
