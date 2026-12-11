@@ -1,0 +1,13 @@
+
+// zellij reads only the first `terminal` block, so each OS ships the whole
+// block instead of overriding single keys.
+terminal {
+    font "MonoLisaCode"
+    font_size 13
+    cursor_style "underline"
+    opacity 0.9
+    opacity_mode "everything"
+    blur true
+    padding 8
+    padding_balance true
+}
