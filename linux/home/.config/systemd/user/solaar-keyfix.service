@@ -1,0 +1,7 @@
+[Unit]
+Description=Solaar MX Keys Mini divert-keys yeniden uygulama
+
+[Service]
+Type=oneshot
+ExecStart=%h/.local/bin/solaar-keyfix.sh
+Nice=10

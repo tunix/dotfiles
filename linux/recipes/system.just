@@ -59,6 +59,17 @@ solaar-udev:
     ui_note "replug the Logitech receiver (or log out/in) to apply"
     ui_upd "installed $dest"
 
+# Deploy the Solaar self-heal pair: a BlueZ connect listener and a keyfix
+# timer. Logitech BT devices forget their key diversions (divert-keys is a
+# volatile device setting) on every power-off/idle sleep, and a running
+# Solaar never re-applies them on reconnect (pwr-Solaar/Solaar#3377) — the
+# result is dead keyboard shortcuts until Solaar is restarted. The pair
+# re-applies the diversions, verifies them and refreshes Solaar's stale
+# device tracking. Scripts ship in linux/home/.local/bin.
+[linux]
+[group('system')]
+solaar-keyfix: (user-unit "solaar-bluez-listen.service") (user-unit "solaar-keyfix.timer")
+
 # Enable and start a systemd user unit that a layer ships in home/
 # (~/.config/systemd/user/). Fast-exits when the unit is already enabled;
 # without a user systemd session (e.g. over ssh) it warns and exits 0.
