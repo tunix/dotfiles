@@ -1,0 +1,10 @@
+[Unit]
+Description=Solaar MX Keys Mini bekci (15 saniyede bir kontrol)
+
+[Timer]
+OnBootSec=90s
+OnUnitActiveSec=15s
+AccuracySec=3s
+
+[Install]
+WantedBy=timers.target
