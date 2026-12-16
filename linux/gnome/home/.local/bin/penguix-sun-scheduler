@@ -36,6 +36,11 @@ FALLBACK_LIGHT = datetime.time(9, 0)
 FALLBACK_DARK = datetime.time(18, 0)
 SCHEMA = "org.gnome.desktop.interface"
 KEY = "color-scheme"
+GTK_KEY = "gtk-theme"
+# gtk-theme moves with color-scheme (GNOME Settings' Appearance toggle writes
+# both): GTK3 apps and X11 window frames only follow gtk-theme, so a scheme
+# flip that leaves it behind leaves them light in a dark session.
+GTK_THEMES = {"prefer-light": "Adwaita", "prefer-dark": "Adwaita-dark"}
 
 # Sleep at most this long between wall-clock checks. This bounds the
 # resume re-apply latency: a sleeping chunk's boottime deadline includes
@@ -217,16 +222,26 @@ def next_switch(coords_: tuple[float, float] | None,
 
 
 def apply_scheme(want: str) -> bool:
-    current = gsettings("get", SCHEMA, KEY) or "'default'"
     want_text = f"'{want}'"
-    if current == want_text:
+    want_gtk = f"'{GTK_THEMES[want]}'"
+    current = gsettings("get", SCHEMA, KEY) or "'default'"
+    gtk_current = gsettings("get", SCHEMA, GTK_KEY) or want_gtk
+    if current == want_text and gtk_current == want_gtk:
         return True
-    r = subprocess.run([GSETTINGS, "set", SCHEMA, KEY, want_text], timeout=10)
-    if r.returncode != 0:
-        print("penguix-sun-scheduler: failed to set color-scheme", file=sys.stderr)
-        return False
-    print(f"penguix-sun-scheduler: color-scheme -> {want}", flush=True)
-    return True
+    ok = True
+    if current != want_text:
+        r = subprocess.run([GSETTINGS, "set", SCHEMA, KEY, want_text], timeout=10)
+        ok = r.returncode == 0
+    if ok and gtk_current != want_gtk:
+        r = subprocess.run([GSETTINGS, "set", SCHEMA, GTK_KEY, want_gtk], timeout=10)
+        ok = ok and r.returncode == 0
+    if ok:
+        print(f"penguix-sun-scheduler: color-scheme -> {want}; "
+              f"gtk-theme -> {GTK_THEMES[want]}", flush=True)
+    else:
+        print("penguix-sun-scheduler: failed to set color-scheme/gtk-theme",
+              file=sys.stderr)
+    return ok
 
 
 def main() -> int:
