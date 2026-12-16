@@ -10,4 +10,9 @@ terminal {
     blur true
     padding 8
     padding_balance true
+    // No titlebar: zellij's own CSD starts white and never follows the OS
+    // theme on GNOME Wayland (zellij-org/zellij#5866). The window is managed
+    // from the keyboard instead — Super+Up maximize, F11 fullscreen,
+    // Super+drag move, edge-drag resize. (Requires restart)
+    window_decorations false
 }
