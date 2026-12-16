@@ -4,6 +4,10 @@ K9S_LIGHT_THEME="catppuccin-latte"
 K9S_DARK_THEME="catppuccin-frappe"
 BAT_LIGHT_THEME="Catppuccin Latte"
 BAT_DARK_THEME="Catppuccin Frappe"
+# gtk-theme moves with color-scheme (GNOME Settings' Appearance toggle writes
+# both): GTK3 apps and X11 window frames only follow gtk-theme.
+GTK_LIGHT_THEME="Adwaita"
+GTK_DARK_THEME="Adwaita-dark"
 
 COLOR_SCHEME_PREFERENCE="$1"
 
@@ -38,6 +42,7 @@ if [[ "$COLOR_SCHEME_PREFERENCE" == "dark" ]]; then
 
     if [[ "$OS" != "Darwin" ]]; then
         dconf write /org/gnome/desktop/interface/color-scheme "'prefer-dark'"
+        dconf write /org/gnome/desktop/interface/gtk-theme "'$GTK_DARK_THEME'"
     fi
 else
     echo "Enabling light mode..."
@@ -48,6 +53,7 @@ else
 
     if [[ "$OS" != "Darwin" ]]; then
         dconf write /org/gnome/desktop/interface/color-scheme "'prefer-light'"
+        dconf write /org/gnome/desktop/interface/gtk-theme "'$GTK_LIGHT_THEME'"
     fi
 fi
 
