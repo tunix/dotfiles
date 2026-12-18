@@ -31,10 +31,11 @@ fi
 
 # The zellij desktop terminal does not follow the OS light/dark change yet
 # (zellij-org/zellij#5911, fix pending in #5921): it never reports the hue to
-# the session, so sessions start and stay dark. Push the theme to every
-# running session the way the manual actions do; sessions inside terminals
-# that do report their hue get the same value re-asserted, harmlessly.
-# Sessions started later still begin dark until the next scheme toggle.
+# the session, so sessions start with an unknown hue — dark by default. Push
+# the theme to every running session the way the manual actions do; sessions
+# inside terminals that do report their hue get the same value re-asserted,
+# harmlessly. Sessions started later read the explicit_theme_hue line
+# rewritten below and start with the current appearance.
 sync_zellij_theme() {
     local action="$1"
     command -v zellij > /dev/null 2>&1 || return 0
@@ -50,6 +51,7 @@ if [[ "$COLOR_SCHEME_PREFERENCE" == "dark" ]]; then
     sync_zellij_theme set-dark-theme
     sed -i $SED_OPTS "s/skin:.*/skin: $K9S_DARK_THEME/g" ~/.config/k9s/config.yaml &> /dev/null
     sed -i $SED_OPTS "s/$BAT_LIGHT_THEME/$BAT_DARK_THEME/g" ~/.config/bat/config &> /dev/null
+    sed -i $SED_OPTS 's/explicit_theme_hue .*/explicit_theme_hue "dark"/' ~/.config/zellij/config.kdl &> /dev/null
 
     if [[ "$OS" != "Darwin" && "$WRITE_SCHEME" == 1 ]]; then
         dconf write /org/gnome/desktop/interface/color-scheme "'prefer-dark'"
@@ -61,6 +63,7 @@ else
     sync_zellij_theme set-light-theme
     sed -i $SED_OPTS "s/skin:.*/skin: $K9S_LIGHT_THEME/g" ~/.config/k9s/config.yaml &> /dev/null
     sed -i $SED_OPTS "s/$BAT_DARK_THEME/$BAT_LIGHT_THEME/g" ~/.config/bat/config &> /dev/null
+    sed -i $SED_OPTS 's/explicit_theme_hue .*/explicit_theme_hue "light"/' ~/.config/zellij/config.kdl &> /dev/null
 
     if [[ "$OS" != "Darwin" && "$WRITE_SCHEME" == 1 ]]; then
         dconf write /org/gnome/desktop/interface/color-scheme "'prefer-light'"

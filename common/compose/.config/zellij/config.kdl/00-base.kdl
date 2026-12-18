@@ -24,10 +24,13 @@ keybinds {
 }
 
 // Dark and light themes for the automatic switching. The zellij terminal does
-// not report the OS appearance yet (zellij-org/zellij#5921), so new sessions
-// start dark and toggle-color-preferences.sh pushes set-dark-theme /
-// set-light-theme to the running ones. No static `theme` line: setting it
-// would pin the session and turn the switching off unless both theme_dark
-// and theme_light are kept in sync.
+// not report the OS appearance yet (zellij-org/zellij#5921), so the automatic
+// half of the pair never fires and an unknown hue defaults to dark — sessions
+// started after a toggle opened dark until the next one. explicit_theme_hue
+// fills that hole: toggle-color-preferences.sh rewrites it on every toggle
+// (it is not a `theme` pin — it only picks which of the two below applies),
+// so new sessions start with the current appearance. Drop the line once
+// #5921 lands and the terminal reports its hue.
 theme_dark "catppuccin-frappe"
 theme_light "catppuccin-latte"
+explicit_theme_hue "dark"
