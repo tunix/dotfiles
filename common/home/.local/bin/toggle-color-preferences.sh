@@ -11,6 +11,17 @@ GTK_DARK_THEME="Adwaita-dark"
 
 COLOR_SCHEME_PREFERENCE="$1"
 
+# --no-scheme: touch the CLI themes only, never write color-scheme/gtk-theme
+# back to dconf. The theme-sync watcher passes it: it reacts to a scheme
+# change that already happened, so a write-back is redundant at best and, if
+# the watcher read a value older than the sun scheduler's fresh write, it
+# would revert that fresh write (the boot race that pins last session's
+# theme until the next boundary).
+WRITE_SCHEME=1
+for arg in "$@"; do
+    [[ "$arg" == "--no-scheme" ]] && WRITE_SCHEME=0
+done
+
 SED_OPTS=""
 OS=$(uname -s)
 
@@ -40,7 +51,7 @@ if [[ "$COLOR_SCHEME_PREFERENCE" == "dark" ]]; then
     sed -i $SED_OPTS "s/skin:.*/skin: $K9S_DARK_THEME/g" ~/.config/k9s/config.yaml &> /dev/null
     sed -i $SED_OPTS "s/$BAT_LIGHT_THEME/$BAT_DARK_THEME/g" ~/.config/bat/config &> /dev/null
 
-    if [[ "$OS" != "Darwin" ]]; then
+    if [[ "$OS" != "Darwin" && "$WRITE_SCHEME" == 1 ]]; then
         dconf write /org/gnome/desktop/interface/color-scheme "'prefer-dark'"
         dconf write /org/gnome/desktop/interface/gtk-theme "'$GTK_DARK_THEME'"
     fi
@@ -51,7 +62,7 @@ else
     sed -i $SED_OPTS "s/skin:.*/skin: $K9S_LIGHT_THEME/g" ~/.config/k9s/config.yaml &> /dev/null
     sed -i $SED_OPTS "s/$BAT_DARK_THEME/$BAT_LIGHT_THEME/g" ~/.config/bat/config &> /dev/null
 
-    if [[ "$OS" != "Darwin" ]]; then
+    if [[ "$OS" != "Darwin" && "$WRITE_SCHEME" == 1 ]]; then
         dconf write /org/gnome/desktop/interface/color-scheme "'prefer-light'"
         dconf write /org/gnome/desktop/interface/gtk-theme "'$GTK_LIGHT_THEME'"
     fi
