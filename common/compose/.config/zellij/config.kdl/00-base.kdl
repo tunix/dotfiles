@@ -25,12 +25,15 @@ keybinds {
 
 // Dark and light themes for the automatic switching. The zellij terminal does
 // not report the OS appearance yet (zellij-org/zellij#5921), so the automatic
-// half of the pair never fires and an unknown hue defaults to dark — sessions
-// started after a toggle opened dark until the next one. explicit_theme_hue
-// fills that hole: toggle-color-preferences.sh rewrites it on every toggle
-// (it is not a `theme` pin — it only picks which of the two below applies),
-// so new sessions start with the current appearance. Drop the line once
-// #5921 lands and the terminal reports its hue.
+// half of the pair never fires and an unknown hue defaults to dark.
+// explicit_theme_hue would fill that hole — but on 0.46.1 the long-running
+// desktop app resolves its options once at startup and hands them to every
+// session it creates, overriding the config file, so this line never reaches
+// a new session. The launcher Exec pins the hue instead:
+// `zellij terminal options --explicit-theme-hue <hue>`, rewritten by
+// toggle-color-preferences.sh on every toggle (see the desktop file). Keep
+// this line for hosts that do not use the desktop app and for the upstream
+// fix — the two must not disagree, and the script keeps both in sync.
 theme_dark "catppuccin-frappe"
 theme_light "catppuccin-latte"
 explicit_theme_hue "dark"

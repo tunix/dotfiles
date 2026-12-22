@@ -34,8 +34,11 @@ fi
 # the session, so sessions start with an unknown hue — dark by default. Push
 # the theme to every running session the way the manual actions do; sessions
 # inside terminals that do report their hue get the same value re-asserted,
-# harmlessly. Sessions started later read the explicit_theme_hue line
-# rewritten below and start with the current appearance.
+# harmlessly. The long-running desktop app resolves its options once at
+# startup and hands them to every session it creates, overriding config.kdl
+# (observed on 0.46.1), so new sessions are covered by the launcher Exec
+# rewritten below: `terminal options --explicit-theme-hue` wins over both the
+# app's stale options and the config file.
 sync_zellij_theme() {
     local action="$1"
     command -v zellij > /dev/null 2>&1 || return 0
@@ -52,6 +55,7 @@ if [[ "$COLOR_SCHEME_PREFERENCE" == "dark" ]]; then
     sed -i $SED_OPTS "s/skin:.*/skin: $K9S_DARK_THEME/g" ~/.config/k9s/config.yaml &> /dev/null
     sed -i $SED_OPTS "s/$BAT_LIGHT_THEME/$BAT_DARK_THEME/g" ~/.config/bat/config &> /dev/null
     sed -i $SED_OPTS 's/explicit_theme_hue .*/explicit_theme_hue "dark"/' ~/.config/zellij/config.kdl &> /dev/null
+    sed -i $SED_OPTS 's/--explicit-theme-hue light/--explicit-theme-hue dark/g; s/^\(Exec=.*zellij terminal\)\( --[a-z]*\)\?$/\1\2 options --explicit-theme-hue dark/' ~/.local/share/applications/dev.zellij.Zellij.desktop &> /dev/null
 
     if [[ "$OS" != "Darwin" && "$WRITE_SCHEME" == 1 ]]; then
         dconf write /org/gnome/desktop/interface/color-scheme "'prefer-dark'"
@@ -64,6 +68,7 @@ else
     sed -i $SED_OPTS "s/skin:.*/skin: $K9S_LIGHT_THEME/g" ~/.config/k9s/config.yaml &> /dev/null
     sed -i $SED_OPTS "s/$BAT_DARK_THEME/$BAT_LIGHT_THEME/g" ~/.config/bat/config &> /dev/null
     sed -i $SED_OPTS 's/explicit_theme_hue .*/explicit_theme_hue "light"/' ~/.config/zellij/config.kdl &> /dev/null
+    sed -i $SED_OPTS 's/--explicit-theme-hue dark/--explicit-theme-hue light/g; s/^\(Exec=.*zellij terminal\)\( --[a-z]*\)\?$/\1\2 options --explicit-theme-hue light/' ~/.local/share/applications/dev.zellij.Zellij.desktop &> /dev/null
 
     if [[ "$OS" != "Darwin" && "$WRITE_SCHEME" == 1 ]]; then
         dconf write /org/gnome/desktop/interface/color-scheme "'prefer-light'"
