@@ -156,6 +156,15 @@ clones the starter into an empty `~/.config/nvim` first).
 ## Verification
 
 - `just check` must pass.
+- **Sync the machine through `just` recipes only, never by calling
+  `.scripts/*` by hand.** After a change, run the recipe that owns it:
+  `just apply` for `home/`/`compose/` files, `just brew-sync` for Brewfile
+  edits, `just dconf-apply` for dconf topics, `just lazyvim-config` for
+  Lua, … The host recipes pass the host's full `layers` list; apply.sh
+  invoked directly accepts any subset and rebuilds compose targets from
+  exactly the layers given, so a partial run silently drops every other
+  layer's fragments (zellij's `terminal` block was lost exactly this way).
+  Deploy to the live `$HOME` only after the scratch `$HOME` run below passes.
 - Test deployments against a scratch `$HOME` (`HOME=$(mktemp -d) just apply`),
   never against a live session. A second `apply` must print
   `ok apply nothing to do`, and a second `setup` must be all `ok`/`skip` — a
