@@ -6,7 +6,8 @@ theme is written only at three kinds of moments, so a manual toggle
 survives everything else:
 
 - Start (fresh boot or a new GNOME login): apply the scheme the clock
-  calls for right now.
+  calls for right now; a mere restart of the service inside the live
+  session adopts the scheme dconf holds and writes nothing.
 - A sunrise/sunset boundary: one switch — light at sunrise, dark at
   sunset. A boundary crossed while suspended fires on resume.
 - A resume that crossed no boundary: at most the missed-sunrise fix —
@@ -274,9 +275,10 @@ def handle_resume(coords_: tuple[float, float] | None,
     light; dark before sunrise (still night) and dark after noon (a
     plausible manual choice) stay put, as does any light theme.
     """
-    if current_scheme() != "prefer-dark":
-        print("penguix-sun-scheduler: resumed; already light, "
-              "leaving the theme alone", flush=True)
+    scheme = current_scheme()
+    if scheme != "prefer-dark":
+        print(f"penguix-sun-scheduler: resumed; scheme is {scheme}, "
+              "no wake rule applies, leaving it as-is", flush=True)
         return
     times = (sun_datetimes_local(coords_[0], coords_[1], now_local.date())
              if coords_ else None)
@@ -286,38 +288,77 @@ def handle_resume(coords_: tuple[float, float] | None,
         sunrise = datetime.datetime.combine(
             now_local.date(), FALLBACK_LIGHT).astimezone()
     if now_local < sunrise:
-        print("penguix-sun-scheduler: resumed; still before "
-              f"{sunrise:%H:%M}, dark stays", flush=True)
+        print(f"penguix-sun-scheduler: resumed; scheme is prefer-dark, "
+              f"still before the {sunrise:%H:%M} sunrise, leaving it as-is",
+              flush=True)
         return
     if now_local.hour >= NOON_HOUR:
-        print("penguix-sun-scheduler: resumed; afternoon, "
-              "leaving the theme alone", flush=True)
+        print("penguix-sun-scheduler: resumed; scheme is prefer-dark, "
+              "past noon, no wake rule applies, leaving it as-is", flush=True)
         return
-    print(f"penguix-sun-scheduler: resumed dark at {now_local:%H:%M}, "
-          "after today's sunrise; applying the missed sunrise switch",
-          flush=True)
+    print("penguix-sun-scheduler: resumed; scheme is prefer-dark after "
+          "today's sunrise, applying the missed sunrise switch", flush=True)
     if not apply_scheme("prefer-light"):
         warn("resume switch to light failed; not retried until the "
              "next boundary or resume")
 
 
+def runtime_marker() -> str | None:
+    """Per-boot, per-login marker guarding the start-of-session apply.
+
+    Lives in $XDG_RUNTIME_DIR: tmpfs drops it on reboot and logind drops
+    it with the user manager on logout (lingering off), so the next boot
+    or login starts clean. A service restart inside the live session
+    finds it and must not re-apply — that would overwrite a manual
+    toggle, the thing the wake rules exist to protect.
+    """
+    runtime = os.environ.get("XDG_RUNTIME_DIR")
+    return os.path.join(runtime, "penguix-sun-scheduler.session-started") if runtime else None
+
+
 def main() -> int:
-    why = "start (boot or new login)"
+    # First outer iteration: session start. A fresh boot or a new GNOME
+    # login applies the clock's answer; a mere restart of the service
+    # inside the live session adopts whatever dconf holds (re-applying
+    # there would overwrite a manual toggle). The $XDG_RUNTIME_DIR marker
+    # tells the two apart; later iterations only run after a boundary.
+    marker = runtime_marker()
+    start_mode = "adopt" if marker and os.path.exists(marker) else "apply"
     while True:
         now = datetime.datetime.now().astimezone()
         coords_ = read_gsd_coords()
         if coords_ is None:
             warn("no GNOME coordinates (Night Light never enabled?); "
                  "falling back to fixed 09:00 light / 18:00 dark")
-        want = target_scheme(coords_, now)
-        if not apply_scheme(want):
-            print("penguix-sun-scheduler: could not set color-scheme; retrying in 60s",
-                  file=sys.stderr, flush=True)
-            time.sleep(60)
-            continue
+        if start_mode == "apply":
+            want = target_scheme(coords_, now)
+            if not apply_scheme(want):
+                print("penguix-sun-scheduler: could not set color-scheme; retrying in 60s",
+                      file=sys.stderr, flush=True)
+                time.sleep(60)
+                continue
+            if marker:
+                try:
+                    with open(marker, "w"):
+                        pass
+                except OSError as exc:
+                    warn(f"could not create the session marker ({exc}); "
+                         "a restart will re-apply the clock's answer")
+        if start_mode == "apply":
+            head = "start (boot or new login)"
+        elif start_mode == "adopt":
+            head = "service restart"
+        else:
+            head = "boundary crossed"
+        start_mode = None
         switch_at = next_switch(coords_, now)
-        next_want = "prefer-dark" if want == "prefer-light" else "prefer-light"
-        print(f"penguix-sun-scheduler: {why}: scheme {want}; next switch "
+        effective = current_scheme()
+        next_want = "prefer-dark" if effective == "prefer-light" else "prefer-light"
+        if head == "service restart":
+            head = f"service restart: keeping {effective} as-is"
+        else:
+            head = f"{head}: scheme {effective}"
+        print(f"penguix-sun-scheduler: {head}; next switch "
               f"{switch_at:%a %H:%M} -> {next_want}", flush=True)
 
         resumed = False
