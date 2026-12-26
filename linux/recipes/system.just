@@ -93,6 +93,35 @@ user-unit unit:
     systemctl --user enable --now "{{ unit }}"
     ui_upd "{{ unit }} enabled"
 
+# Restart a systemd user unit whose files changed since its current start:
+# systemd exec's scripts by path, so a freshly deployed script keeps running
+# the old code until the unit restarts. Daemon-reloads first (a changed unit
+# file needs it) and no-ops when the unit is inactive — its start path runs
+# the fresh code anyway. Idempotent: a rerun over unchanged files does
+# nothing.
+# Usage: just user-unit-restart-if-changed <unit> <file>...
+[linux]
+[group('system')]
+user-unit-restart-if-changed unit *files:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    . "{{ repo_root }}/.scripts/ui.sh"
+    ui_init user-unit-restart-if-changed
+    systemctl --user daemon-reload 2>/dev/null || true
+    if [ "$(systemctl --user is-active "{{ unit }}" 2>/dev/null)" != "active" ]; then
+        ui_skip "{{ unit }} inactive; its start runs the fresh code"
+        exit 0
+    fi
+    started="$(systemctl --user show -p ExecMainStartTimestamp --value "{{ unit }}" 2>/dev/null)"
+    started_ep="$(date -d "$started" +%s 2>/dev/null || echo 0)"
+    newest="$(stat -c %Y {{ files }} 2>/dev/null | sort -rn | head -1)"
+    if [ "$started_ep" -lt "${newest:-0}" ]; then
+        systemctl --user restart "{{ unit }}"
+        ui_upd "{{ unit }} restarted (files changed since start)"
+    else
+        ui_ok "{{ unit }} up to date"
+    fi
+
 # Update the OS (bootc) and offer a reboot.
 [linux]
 [group('system')]

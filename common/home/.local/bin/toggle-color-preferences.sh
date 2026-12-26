@@ -12,14 +12,20 @@ GTK_DARK_THEME="Adwaita-dark"
 COLOR_SCHEME_PREFERENCE="$1"
 
 # --no-scheme: touch the CLI themes only, never write color-scheme/gtk-theme
-# back to dconf. The theme-sync watcher passes it: it reacts to a scheme
-# change that already happened, so a write-back is redundant at best and, if
-# the watcher read a value older than the sun scheduler's fresh write, it
-# would revert that fresh write (the boot race that pins last session's
-# theme until the next boundary).
+# back to dconf.
+# --gtk-only: like --no-scheme, plus pin gtk-theme to the theme asked for.
+# The theme-sync watcher passes it: GNOME's Style toggles move color-scheme
+# but leave gtk-theme behind, and GTK3 apps and X11 window frames only
+# follow gtk-theme — so the watcher, which is already reacting to the
+# scheme change, pins gtk-theme to match. It still must not write
+# color-scheme back: that is redundant at best and, if the watcher read a
+# value older than the sun scheduler's fresh write, would revert that write
+# (the boot race that pins last session's theme until the next boundary).
 WRITE_SCHEME=1
+WRITE_GTK=1
 for arg in "$@"; do
-    [[ "$arg" == "--no-scheme" ]] && WRITE_SCHEME=0
+    [[ "$arg" == "--no-scheme" ]] && { WRITE_SCHEME=0; WRITE_GTK=0; }
+    [[ "$arg" == "--gtk-only" ]] && WRITE_SCHEME=0
 done
 
 SED_OPTS=""
@@ -53,9 +59,13 @@ if [[ "$COLOR_SCHEME_PREFERENCE" == "dark" ]]; then
     sed -i $SED_OPTS "s/$BAT_LIGHT_THEME/$BAT_DARK_THEME/g" ~/.config/bat/config &> /dev/null
     sed -i $SED_OPTS 's/explicit_theme_hue .*/explicit_theme_hue "dark"/' ~/.config/zellij/config.kdl &> /dev/null
 
-    if [[ "$OS" != "Darwin" && "$WRITE_SCHEME" == 1 ]]; then
-        dconf write /org/gnome/desktop/interface/color-scheme "'prefer-dark'"
-        dconf write /org/gnome/desktop/interface/gtk-theme "'$GTK_DARK_THEME'"
+    if [[ "$OS" != "Darwin" ]]; then
+        if [[ "$WRITE_SCHEME" == 1 ]]; then
+            dconf write /org/gnome/desktop/interface/color-scheme "'prefer-dark'"
+        fi
+        if [[ "$WRITE_GTK" == 1 ]]; then
+            dconf write /org/gnome/desktop/interface/gtk-theme "'$GTK_DARK_THEME'"
+        fi
     fi
 else
     echo "Enabling light mode..."
@@ -65,9 +75,13 @@ else
     sed -i $SED_OPTS "s/$BAT_DARK_THEME/$BAT_LIGHT_THEME/g" ~/.config/bat/config &> /dev/null
     sed -i $SED_OPTS 's/explicit_theme_hue .*/explicit_theme_hue "light"/' ~/.config/zellij/config.kdl &> /dev/null
 
-    if [[ "$OS" != "Darwin" && "$WRITE_SCHEME" == 1 ]]; then
-        dconf write /org/gnome/desktop/interface/color-scheme "'prefer-light'"
-        dconf write /org/gnome/desktop/interface/gtk-theme "'$GTK_LIGHT_THEME'"
+    if [[ "$OS" != "Darwin" ]]; then
+        if [[ "$WRITE_SCHEME" == 1 ]]; then
+            dconf write /org/gnome/desktop/interface/color-scheme "'prefer-light'"
+        fi
+        if [[ "$WRITE_GTK" == 1 ]]; then
+            dconf write /org/gnome/desktop/interface/gtk-theme "'$GTK_LIGHT_THEME'"
+        fi
     fi
 fi
 

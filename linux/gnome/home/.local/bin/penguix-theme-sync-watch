@@ -6,10 +6,12 @@
 # color-scheme at fixed hours (or any manual toggle), this watcher applies
 # the CLI-side themes (zellij/k9s/bat/nvim) by calling the dotfiles script.
 #
-# Loop-safe: the script is called with --no-scheme, so it never writes the
+# Loop-safe: the script is called with --gtk-only, so it never writes the
 # scheme back (a watcher write-back would only revert the sun scheduler's
-# fresher value — the boot race); identical rewrites are still ignored, so
-# the chain terminates.
+# fresher value — the boot race); it does pin gtk-theme to the observed
+# scheme, because GNOME's Style toggles leave gtk-theme behind while GTK3
+# apps and X11 window frames follow only gtk-theme. Identical rewrites are
+# still ignored, so the chain terminates.
 #
 # Runs as a systemd user unit: penguix-theme-sync.service.
 
@@ -30,10 +32,12 @@ apply() {
         echo "penguix-theme-sync: $SCRIPT not found (deploy it from dotfiles); CLI themes not synced." >&2
         return 0
     fi
-    # --no-scheme: the scheme already changed (that is what this watcher
+    # --gtk-only: the scheme already changed (that is what this watcher
     # reacts to), so writing it back is redundant at best and reverts the
-    # sun scheduler's fresher write at worst.
-    "$SCRIPT" "$scheme" --no-scheme >/dev/null 2>&1 || echo "penguix-theme-sync: sync script failed for $scheme" >&2
+    # sun scheduler's fresher write at worst; gtk-theme, however, is left
+    # behind by GNOME's Style toggles and is the only key GTK3 apps and X11
+    # window frames follow — pin it to the observed scheme.
+    "$SCRIPT" "$scheme" --gtk-only >/dev/null 2>&1 || echo "penguix-theme-sync: sync script failed for $scheme" >&2
 }
 
 # Initial sync to the value already set (without emitting a change). Wait
