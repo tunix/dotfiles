@@ -77,6 +77,22 @@
         "type": "remote",
         "url": "https://mcp.tcmb.gov.tr/tcmb-mcp/evds/mcp",
         "disabled": false
+      },
+      "browse": {
+        "type": "local",
+        "command": [
+          "@HOME@/.local/bin/browse",
+          "mcp"
+        ],
+        "cwd": "@HOME@",
+        "pool": true,
+        "environment": {
+          "OPENCODE_BROWSER_RUNTIME": "auto-update"
+        }
+      },
+      "projectbluefin": {
+        "type": "remote",
+        "url": "https://mcp.projectbluefin.io/mcp"
       }
     }
   }
