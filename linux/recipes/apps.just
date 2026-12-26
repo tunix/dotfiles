@@ -192,3 +192,79 @@ solaar-config:
     else
         ui_ok "Solaar flatpak config and tray icon already in place"
     fi
+
+# Zellij terminal ships its own desktop integration: the `zellij setup
+# --install-desktop-entry` launcher (dock/app-grid icon, tray) under
+# ~/.local/share/applications. The entry it writes names the Homebrew Cellar
+# path of the version that was current when it was written, and brew deletes
+# superseded Cellar versions on upgrade — so after a `brew upgrade` the entry
+# points at a binary that no longer exists. GLib (which gnome-shell's app
+# system is built on) treats a desktop entry whose TryExec target is gone as
+# if it did not exist: the app silently vanishes from the dock and the app
+# grid although every file is still in place, and `zellij setup
+# --install-desktop-entry` alone does not repair it — it sees its own
+# X-Zellij-Installed marker and leaves the installed entry alone. The repair
+# is uninstall-then-install; the rewritten entry points at brew's version-less
+# /home/linuxbrew/.linuxbrew/bin/zellij symlink, which survives upgrades.
+# Idempotent: a valid entry is detected and left alone.
+[linux]
+[group('apps')]
+zellij-desktop-entry:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    . "{{ repo_root }}/.scripts/ui.sh"
+    ui_init zellij-desktop-entry
+    entry="${XDG_DATA_HOME:-$HOME/.local/share}/applications/dev.zellij.Zellij.desktop"
+    if ! command -v zellij >/dev/null 2>&1; then
+        ui_skip "zellij not installed"
+        exit 0
+    fi
+    zellij="$(command -v zellij)"
+    if [ ! -f "$entry" ]; then
+        ui_skip "no zellij desktop entry installed"
+        exit 0
+    fi
+    if ! grep -q '^X-Zellij-Installed=' "$entry"; then
+        ui_warn "entry exists but was not written by zellij; left alone"
+        exit 0
+    fi
+    # GLib's own admission rule: every binary an Exec/TryExec line names must
+    # exist for the shell to see the app at all. Only absolute paths are
+    # checked — a PATH-resolved command name is not something GLib drops an
+    # entry for, and flagging it would only cause false repairs.
+    entry_bins() {
+        awk -F= '/^(Exec|TryExec)=/ {print $2}' "$entry" | awk '{print $1}'
+    }
+    broken=
+    while IFS= read -r bin; do
+        case $bin in
+            */*) [ -x "$bin" ] || { broken=1; ui_note "missing: $bin"; } ;;
+        esac
+    done < <(entry_bins)
+    if [ -z "$broken" ]; then
+        ui_ok "desktop entry valid"
+        exit 0
+    fi
+    ui_run "$zellij" setup --uninstall-desktop-entry
+    ui_run "$zellij" setup --install-desktop-entry
+    still_broken=
+    while IFS= read -r bin; do
+        case $bin in
+            */*) [ -x "$bin" ] || { still_broken=1; ui_note "still missing: $bin"; } ;;
+        esac
+    done < <(entry_bins)
+    if [ -n "$still_broken" ]; then
+        ui_fail "reinstall did not fix the desktop entry"
+        exit 1
+    fi
+    # The reinstall rewrote the icons, so the user icon cache may predate them
+    # (same reasoning as solaar-config's tray icon).
+    cache="$HOME/.local/share/icons/hicolor/icon-theme.cache"
+    icon="$HOME/.local/share/icons/hicolor/256x256/apps/dev.zellij.Zellij.png"
+    if [ -f "$icon" ] && { [ ! -f "$cache" ] || [ "$icon" -nt "$cache" ]; }; then
+        gtk-update-icon-cache -f -t "$HOME/.local/share/icons/hicolor" >/dev/null 2>&1 || true
+        ui_note "user icon cache refreshed"
+    fi
+    ui_note "entry now runs $(entry_bins | head -n 1)"
+    ui_note "the dock/app-grid icon returns on its own; log out/in only if it does not"
+    ui_upd "desktop entry reinstalled"
