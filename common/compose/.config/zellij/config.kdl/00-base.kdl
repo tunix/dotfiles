@@ -5,12 +5,18 @@ copy_on_select false
 // default_layout "compact"
 scrollback_editor "nvim"
 
-// Sessions die for real: nothing is serialized to the cache, so exit / Ctrl-d
-// (last pane closed) leaves no EXITED session behind for the session manager
-// (Ctrl+o w) or `zellij attach` to resurrect. The trade-off is losing crash and
-// reboot recovery too — that is the intent: keep a session by detaching
-// (Ctrl+o d), not by letting it linger.
-session_serialization false
+// One long-lived session: Ctrl-d keeps its stock meaning (EOF closes the
+// focused pane; with several tabs the rest stay on) and when the last pane
+// goes, the session is serialized instead of lost: every plain `zellij
+// terminal` (Super+t, the dock icon, a double-clicked binary) joins "main"
+// again — attaching while it runs, resurrecting it from the cache after an
+// exit, creating it on first use. A brand-new session takes the tray's New
+// Window or `zellij terminal --new-session`. Closing a window never ends the
+// session: the desktop app keeps it running (on_force_close defaults to
+// detach); explicit detaching stays on Ctrl+o d.
+session_serialization true
+session_name "main"
+attach_to_session true
 
 ui {
     pane_frames {
