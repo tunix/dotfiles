@@ -1,16 +1,26 @@
 #!/usr/bin/env python3
 """penguix: set GNOME color-scheme by local sunrise/sunset.
 
-Long-running systemd user service (penguix-sun-scheduler.service). At
-start it applies the currently correct scheme — that covers boot and
-manual restarts — then sleeps until the next sunrise/sunset and switches
-there. Sleep chunks are capped at SLEEP_CAP seconds and run on
-CLOCK_BOOTTIME, whose suspended wall time counts toward the sleep, so
-after a resume the re-apply lands within SLEEP_CAP (the remaining
+Long-running systemd user service (penguix-sun-scheduler.service). The
+theme is written only at three kinds of moments, so a manual toggle
+survives everything else:
+
+- Start (fresh boot or a new GNOME login): apply the scheme the clock
+  calls for right now.
+- A sunrise/sunset boundary: one switch — light at sunrise, dark at
+  sunset. A boundary crossed while suspended fires on resume.
+- A resume that crossed no boundary: at most the missed-sunrise fix —
+  a dark theme in the [sunrise, noon) window goes light; every other
+  state (light, dark before sunrise, dark after noon) is only logged
+  and left alone, so a mid-day suspend or lock screen never rewrites
+  the user's choice.
+
+Sleep chunks are capped at SLEEP_CAP seconds and run on CLOCK_BOOTTIME,
+whose suspended wall time counts toward the sleep, so a boundary crossed
+while suspended is applied within SLEEP_CAP of the resume (the remaining
 chunk fragment); the wall-vs-monotonic drift check detects the resume
-itself. A suspend that skipped over an event is caught the same way.
-No per-minute timer: between events a manual toggle stays put until
-the next boundary.
+itself. No per-minute timer: between boundaries a manual toggle stays
+put.
 
 Location source: `org.gnome.settings-daemon.plugins.color
 night-light-last-coordinates` — gnome-settings-daemon populates it from
@@ -34,6 +44,10 @@ import time
 
 FALLBACK_LIGHT = datetime.time(9, 0)
 FALLBACK_DARK = datetime.time(18, 0)
+# A resume may correct one stale state only: dark after today's sunrise
+# but before noon (the machine slept through the sunrise switch). Noon
+# caps the window so a manual afternoon dark is never overwritten.
+NOON_HOUR = 12
 SCHEMA = "org.gnome.desktop.interface"
 KEY = "color-scheme"
 GTK_KEY = "gtk-theme"
@@ -43,10 +57,10 @@ GTK_KEY = "gtk-theme"
 GTK_THEMES = {"prefer-light": "Adwaita", "prefer-dark": "Adwaita-dark"}
 
 # Sleep at most this long between wall-clock checks. This bounds the
-# resume re-apply latency: a sleeping chunk's boottime deadline includes
-# suspended time, so after a resume the delay is only the chunk's
-# remaining fragment — at most SLEEP_CAP seconds. penguix is a desktop,
-# so frequent idle wakeups are free.
+# resume latency: a sleeping chunk's boottime deadline includes
+# suspended time, so after a resume the boundary check runs within the
+# chunk's remaining fragment — at most SLEEP_CAP seconds. penguix is a
+# desktop, so frequent idle wakeups are free.
 SLEEP_CAP = 5.0
 # Wall clock advancing this much more than the monotonic clock across one
 # sleep chunk means the machine was suspended in between.
@@ -244,7 +258,51 @@ def apply_scheme(want: str) -> bool:
     return ok
 
 
+def current_scheme() -> str:
+    """The scheme dconf holds right now — 'default' counts as light."""
+    raw = gsettings("get", SCHEMA, KEY) or "'default'"
+    return "prefer-dark" if "prefer-dark" in raw else "prefer-light"
+
+
+def handle_resume(coords_: tuple[float, float] | None,
+                  now_local: datetime.datetime) -> None:
+    """A suspend just ended without crossing a boundary: leave the theme
+    alone unless it is stale dark in the morning.
+
+    Stale dark = the machine slept through the sunrise switch without the
+    boundary firing. Between sunrise and noon that state is corrected to
+    light; dark before sunrise (still night) and dark after noon (a
+    plausible manual choice) stay put, as does any light theme.
+    """
+    if current_scheme() != "prefer-dark":
+        print("penguix-sun-scheduler: resumed; already light, "
+              "leaving the theme alone", flush=True)
+        return
+    times = (sun_datetimes_local(coords_[0], coords_[1], now_local.date())
+             if coords_ else None)
+    if times:
+        sunrise = times[0]
+    else:  # same fallback target_scheme() degrades to
+        sunrise = datetime.datetime.combine(
+            now_local.date(), FALLBACK_LIGHT).astimezone()
+    if now_local < sunrise:
+        print("penguix-sun-scheduler: resumed; still before "
+              f"{sunrise:%H:%M}, dark stays", flush=True)
+        return
+    if now_local.hour >= NOON_HOUR:
+        print("penguix-sun-scheduler: resumed; afternoon, "
+              "leaving the theme alone", flush=True)
+        return
+    print(f"penguix-sun-scheduler: resumed dark at {now_local:%H:%M}, "
+          "after today's sunrise; applying the missed sunrise switch",
+          flush=True)
+    if not apply_scheme("prefer-light"):
+        warn("resume switch to light failed; not retried until the "
+             "next boundary or resume")
+
+
 def main() -> int:
+    why = "start (boot or new login)"
     while True:
         now = datetime.datetime.now().astimezone()
         coords_ = read_gsd_coords()
@@ -259,19 +317,25 @@ def main() -> int:
             continue
         switch_at = next_switch(coords_, now)
         next_want = "prefer-dark" if want == "prefer-light" else "prefer-light"
-        print(f"penguix-sun-scheduler: scheme {want}; next switch "
+        print(f"penguix-sun-scheduler: {why}: scheme {want}; next switch "
               f"{switch_at:%a %H:%M} -> {next_want}", flush=True)
 
+        resumed = False
         while True:
-            before_mono, before_wall = time.monotonic(), time.time()
             now = datetime.datetime.now().astimezone()
             remaining = (switch_at - now).total_seconds()
             if remaining <= 0:
-                break  # the boundary was crossed: outer loop switches
+                break  # boundary crossed (maybe while suspended): outer loop applies it
+            if resumed:
+                resumed = False
+                handle_resume(coords_, now)  # at most the missed-sunrise fix
+                continue
+            before_mono, before_wall = time.monotonic(), time.time()
             sleep_chunk(min(remaining, SLEEP_CAP))
             if time.time() - before_wall - (time.monotonic() - before_mono) > RESUME_SLACK:
-                print("penguix-sun-scheduler: resumed from suspend; re-applying", flush=True)
-                break  # outer loop re-applies and recomputes the next boundary
+                print("penguix-sun-scheduler: resumed from suspend", flush=True)
+                resumed = True
+        why = "boundary crossed"
 
 
 if __name__ == "__main__":

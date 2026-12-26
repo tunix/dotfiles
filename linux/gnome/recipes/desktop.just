@@ -20,10 +20,13 @@ theme-sync: (user-unit "penguix-theme-sync.service")
     fi
 
 # Keep color-scheme on local sunrise/sunset (penguix-sun-scheduler user
-# service, long-running). The service applies the correct scheme at start
-# (boot, restart, wake from suspend) and switches at the next computed
-# boundary, so no per-minute timer is needed and a manual toggle stays put
-# between boundaries. This recipe is the ONLY writer of color-scheme — it
+# service, long-running). The service writes the scheme only at start
+# (boot or new login), at a sunrise/sunset boundary (one switch each,
+# also when the boundary was crossed while suspended) and on a resume
+# that woke into stale dark between sunrise and noon; everything else —
+# a mid-day suspend, a lock screen, a manual toggle — is left alone
+# until the next boundary, so no per-minute timer is needed. This recipe
+# is the ONLY writer of color-scheme — it
 # is deliberately absent from linux/gnome/dconf/desktop.ini, so a
 # dconf-apply cannot flip it back to a fixed scheme. Location comes from
 # night-light-last-coordinates (gsd + geoclue; the same location that
