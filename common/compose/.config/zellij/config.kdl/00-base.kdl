@@ -5,13 +5,15 @@ copy_on_select false
 // default_layout "compact"
 scrollback_editor "nvim"
 
-// One long-lived session: Ctrl-d detaches (bound in normal mode below) instead
-// of EOF-ing the shell, and every plain `zellij terminal` (Super+t, the dock
-// icon, a double-clicked binary) joins "main" again — attaching while it runs,
-// resurrecting it from the cache after an exit (serialization stays on),
-// creating it on first use. A brand-new session takes the tray's New Window or
-// `zellij terminal --new-session`. Closing a window never ends the session:
-// the desktop app keeps it running (on_force_close defaults to detach).
+// One long-lived session: Ctrl-d keeps its stock meaning (EOF closes the
+// focused pane; with several tabs the rest stay on) and when the last pane
+// goes, the session is serialized instead of lost: every plain `zellij
+// terminal` (Super+t, the dock icon, a double-clicked binary) joins "main"
+// again — attaching while it runs, resurrecting it from the cache after an
+// exit, creating it on first use. A brand-new session takes the tray's New
+// Window or `zellij terminal --new-session`. Closing a window never ends the
+// session: the desktop app keeps it running (on_force_close defaults to
+// detach); explicit detaching stays on Ctrl+o d.
 session_serialization true
 session_name "main"
 attach_to_session true
@@ -25,11 +27,6 @@ ui {
 
 keybinds {
     unbind "Ctrl q"
-    // Detach on Ctrl-d: the last pane never closes, so the session outlives
-    // the window and the next one joins it (session_name above).
-    normal {
-        bind "Ctrl d" { Detach; }
-    }
 }
 
 // Dark and light themes for the automatic switching. The zellij terminal does
