@@ -5,10 +5,12 @@
 
 # Keep CLI themes (zellij/k9s/bat/nvim) in sync with GNOME color-scheme
 # (penguix-theme-sync user unit). The unit calls
-# ~/.local/bin/toggle-color-preferences.sh from the common layer.
+# ~/.local/bin/toggle-color-preferences.sh from the common layer; the
+# restart dependency re-runs it when its script or unit changed, the same
+# way sun-scheduler does — the watcher is a long-running process.
 [linux]
 [group('desktop')]
-theme-sync: (user-unit "penguix-theme-sync.service")
+theme-sync: (user-unit "penguix-theme-sync.service") (user-unit-restart-if-changed "penguix-theme-sync.service" "$HOME/.local/bin/penguix-theme-sync-watch" "$HOME/.config/systemd/user/penguix-theme-sync.service")
     #!/usr/bin/env bash
     set -euo pipefail
     . "{{ repo_root }}/.scripts/ui.sh"
